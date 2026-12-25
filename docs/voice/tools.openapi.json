@@ -1,0 +1,216 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Munim Voice Agents tools",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/voice/record_quote": {
+      "post": {
+        "operationId": "record_quote",
+        "description": "Submit one vendor statement or withdraw. Never submit an AI suggestion as a vendor price.",
+        "security": [
+          {
+            "toolBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "dial_ref",
+                  "interaction_id",
+                  "revision",
+                  "event",
+                  "amount_inr",
+                  "slot_ist",
+                  "firm",
+                  "share_price"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "dial_ref": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Bind to campaign input dial_ref. Keep out of model context."
+                  },
+                  "interaction_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Bind to platform Interaction ID using the picker."
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 7,
+                    "description": "Bind to integer agent variable quote_revision, initially 0."
+                  },
+                  "event": {
+                    "type": "string",
+                    "enum": [
+                      "opening",
+                      "all_in",
+                      "confirmed",
+                      "void",
+                      "opt_out"
+                    ]
+                  },
+                  "amount_inr": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000,
+                    "description": "Vendor whole-job INR. Use 0 only for void or opt_out."
+                  },
+                  "slot_ist": {
+                    "type": "string",
+                    "pattern": "^$|^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+                    "description": "HH:MM India time on service date. Empty for opening, void, opt_out."
+                  },
+                  "firm": {
+                    "type": "boolean",
+                    "description": "Explicit final rate or no more bargaining."
+                  },
+                  "share_price": {
+                    "type": "boolean",
+                    "description": "Only true on confirmed with separate permission to share anonymous amount."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Use action immediately. Never speak the fields themselves.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request. Stop."
+          },
+          "401": {
+            "description": "Authentication failed. Stop."
+          }
+        }
+      }
+    },
+    "/voice/get_lowest_live_quote": {
+      "post": {
+        "operationId": "get_lowest_live_quote",
+        "description": "Get one authorized bargaining question after compare. Returns only an allowed action and speakable amount.",
+        "security": [
+          {
+            "toolBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "dial_ref",
+                  "interaction_id",
+                  "revision"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "dial_ref": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Bind to campaign input dial_ref. Keep out of model context."
+                  },
+                  "interaction_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Bind to platform Interaction ID using the picker."
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 7,
+                    "description": "Bind to integer agent variable quote_revision, initially 0."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Use action immediately. Never speak the fields themselves.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request. Stop."
+          },
+          "401": {
+            "description": "Authentication failed. Stop."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "toolBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "Decision": {
+        "type": "object",
+        "required": [
+          "action",
+          "revision",
+          "amount_inr"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "probe",
+              "compare",
+              "ask_target",
+              "match",
+              "ask_best",
+              "readback",
+              "finish",
+              "stop"
+            ]
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 7,
+            "description": "Bind to integer agent variable quote_revision, initially 0."
+          },
+          "amount_inr": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          }
+        }
+      }
+    }
+  }
+}

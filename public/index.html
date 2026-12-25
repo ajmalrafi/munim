@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Munim · AC servicing</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header><nav>
+  <a class="brand" href="/"><span class="logo"><i></i><i></i><i></i><i></i><i></i></span>Munim</a>
+  <div class="navright"><span class="demo">Browser demo</span><span id="status">Connecting…</span></div>
+</nav></header>
+<main>
+  <div id="error" role="alert" hidden></div>
+  <section id="setup" hidden>
+    <div class="hero">
+      <div><span class="eyebrow">Negotiation desk</span>
+      <h1>AC servicing</h1>
+      <p>Give Munim one brief and compare three all-inclusive quotes.</p></div>
+      <div class="drawing" aria-hidden="true">
+        <div class="sun"></div><div class="wire"></div>
+        <div class="ac"><b></b><i></i></div>
+        <div class="air"><i></i><i></i><i></i></div><div class="spark">✳</div><div class="spark small">✳</div>
+      </div>
+    </div>
+    <div class="columns">
+      <form id="brief" class="panel" autocomplete="off">
+        <div class="row"><h2>Service brief</h2><button class="link" id="dictate" type="button">Speak brief</button></div>
+        <div id="spoken" hidden><p id="summary"></p><small>Check the details below before starting.</small></div>
+        <div class="service"><strong>1 split AC · Wet service</strong><p>Indoor + outdoor, labour, travel & tax included. Approve gas, parts and repairs separately.</p></div>
+        <label>Locality<input name="locality" required maxlength="70" value="Indiranagar, Bengaluru"></label>
+        <div class="times">
+          <label>Service date<input name="date" required type="date"></label>
+          <label>From · IST<input name="start" type="time" required value="10:00"></label>
+          <label>To · IST<input name="end" type="time" required value="13:00"></label>
+        </div>
+        <div class="pair">
+          <label>Target (₹)<input name="target" type="number" min="0" max="100000" placeholder="Best price" value="1000"></label>
+          <label>Private limit (₹)<input name="ceiling" type="number" min="0" max="100000" placeholder="Optional" value="1200"></label>
+        </div>
+        <small>Munim can offer your target. Your limit stays private.</small>
+        <label>Negotiation mode<select id="mode"><option value="live">Live · Sarvam voice + text</option><option value="practice">Rehearsal · Manual vendor replies</option></select></label>
+        <small id="hint"></small>
+        <button class="primary wide" id="start">Create 3 vendor rooms <span>→</span></button>
+      </form>
+      <section class="panel board">
+        <div class="row"><h2>Vendor desk</h2><span class="tag">3 in parallel</span></div>
+        <p>Open one link per vendor in separate tabs on this device. Each vendor joins and negotiates independently.</p>
+        <div id="preview"></div>
+        <div class="empty"><div class="waves"></div><h3>Waiting for your brief</h3><p>Verified offers and negotiation savings will appear here.</p></div>
+      </section>
+    </div>
+  </section>
+  <section id="room"></section>
+  <footer>Munim &nbsp; / &nbsp; Private test sessions · Deleted after 2 hours or server restart</footer>
+</main>
+</body></html>
