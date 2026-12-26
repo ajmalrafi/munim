@@ -2,12 +2,15 @@ import {randomUUID} from 'node:crypto'
 import {setting,review} from './models.js'
 import {agentScope,endCall} from '../quotes/policy.js'
 import {reconcile} from '../quotes/receipt.js'
+import {indianMobile} from '../../public/phone.js'
 
 const roster=new Map()
 function contact(number) {
   if (!roster.has(number)) roster.set(number,randomUUID())
-  return {id:roster.get(number),label:'Test phone · '+number.slice(-4)}
+  return {id:roster.get(number),label:phoneLabel(number)}
 }
+
+export const phoneLabel=number=>'Mobile ending in '+number.slice(-4)
 
 function workspaceSettings(missing) {
   const org=setting('VOICE_ORG')
@@ -37,10 +40,9 @@ export function setup() {
   const caller=setting('VOICE_CALLER_NUMBER')||setting('VOICE_CALLER_ID')
   if (single && !/^[\w-]+$/.test(connection||'')) missing.push('VOICE_CONNECTION_ID')
   if (single && !/^\+\d{8,15}$/.test(caller||'')) missing.push('VOICE_CALLER_NUMBER')
-  const numbers=(setting('VOICE_TEST_NUMBERS')||'').split(',').map(s=>s.trim())
-  if (numbers.length>5 || numbers.some(n=>!/^\+91[6-9]\d{9}$/.test(n)) ||
-      new Set(numbers).size!==numbers.length)
-    missing.push('VOICE_TEST_NUMBERS (1–5 distinct +91 mobiles)')
+  // Optional shortcuts only. A new recipient belongs to the current run.
+  const saved=(setting('VOICE_TEST_NUMBERS')||'').split(',').map(indianMobile).filter(Boolean)
+  const numbers=[...new Set(saved)].slice(0,5)
   return {missing,config:missing.length ? null : {key,org,workspace,app,campaign,numbers,single,version,connection,caller}}
 }
 
@@ -52,12 +54,22 @@ export function contacts(config) {
   return config?.numbers.map(contact)||[]
 }
 
-export function select(config,ids) {
-  if (config.single && ids?.length!==1) throw Error('Select exactly one contact for a single call.')
-  if (!Array.isArray(ids) || !ids.length || ids.length>5 || new Set(ids).size!==ids.length)
-    throw Error('Select at least one enrolled test contact.')
-  const numbers=ids.map(id=>config.numbers.find(n=>contact(n).id===id))
-  if (numbers.some(n=>!n)) throw Error('Contact list changed. Refresh and review the selection.')
+export function select(config,selection) {
+  if (!Array.isArray(selection) || !selection.length || selection.length>5)
+    throw Error('Enter or select between one and five recipients.')
+  if (config.single && selection.length!==1) throw Error('Choose one recipient for a single call.')
+  const numbers=selection.map(item=>{
+    if (typeof item==='string') {
+      const saved=config.numbers.find(n=>contact(n).id===item)
+      if (!saved) throw Error('Contact list changed. Refresh and review the selection.')
+      return saved
+    }
+    const number=indianMobile(item?.number)
+    if (!number) throw Error('Enter a valid Indian mobile number.')
+    return number
+  })
+  if (new Set(numbers).size!==numbers.length) throw Error('Each recipient can only be selected once.')
+  if (numbers.includes(config.caller)) throw Error('The recipient cannot be the outbound caller number.')
   return {...config,numbers}
 }
 

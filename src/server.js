@@ -12,7 +12,7 @@ import {active, todayIST, validateBrief, scope, join, negotiate, eligibility, bo
 const sessions = new Map()
 const staticAssets = [
   'languages.js','i18n.js',...localeFiles,
-  'index.html','app.js','style.css','mic.js',
+  'index.html','app.js','style.css','mic.js','phone.js',
   'manifest.webmanifest','sw.js',
   'icon.svg','microphone.svg','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png'
 ]
@@ -103,7 +103,7 @@ async function start(brief,live,phone,approved,selection,extras={}) {
   if (sessions.size >= 160) throw Error('Session capacity reached. Restart the demo to clear it.')
   const owner = randomUUID()
   const calls = vendors.slice(0,brief.count).map((name,id)=>({
-    name:phone?voice.contacts(config)[id].label:name,id,phone,token:phone?undefined:randomUUID(),turns:[],stage:phone?'dialing':'invited',counters:0,created:Date.now()
+    name:phone?voice.phoneLabel(config.numbers[id]):name,id,phone,token:phone?undefined:randomUUID(),turns:[],stage:phone?'dialing':'invited',counters:0,created:Date.now()
   }))
   const usedModels = new Set()
   if (Array.isArray(extras.usedModels)) for (const m of extras.usedModels) if (typeof m==='string') usedModels.add(m)
@@ -374,7 +374,8 @@ async function route(req,res) {
   if (path==='/phone/check' || path==='/start' && data.phone===true) {
     const allowedHost = render ? renderHost : sarvam.setting('PUBLIC_HOST')
     const hostOk = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(req.headers.host) || (allowedHost && req.headers.host === allowedHost)
-    if (!hostOk || req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin')
+    const local=['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
+    if (!hostOk || (!privateDashboard && !local) || req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin')
       throw Error('Start phone tests from the configured Munim dashboard.')
     if (path==='/phone/check') return send(await preflight(requirePhone()))
   }

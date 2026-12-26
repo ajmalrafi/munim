@@ -11,7 +11,7 @@ test('speech to registered single call, counter and ceiling with no live service
     MUNIM_ADMIN_PASSWORD:'',
     VOICE_CALLBACK_PORT:'0',VOICE_CALLBACK_ORIGIN:'https://callback.invalid',
     VOICE_TOOL_SECRET:'x'.repeat(36),VOICE_CONNECTION_ID:'line',
-    VOICE_CALLER_NUMBER:'+911111111111',VOICE_TEST_NUMBERS:'+919000000000'
+    VOICE_CALLER_NUMBER:'+911111111111',VOICE_TEST_NUMBERS:''
   })
   const {createServer}=await import('../src/server.js')
   const server=createServer().listen(0,'127.0.0.1')
@@ -72,8 +72,13 @@ test('speech to registered single call, counter and ceiling with no live service
   process.env.VOICE_AGENT_VERSION='1'
   assert.match((await cfg()).missing.join(' '),/AC service/)
   process.env.VOICE_AGENT_VERSION='2'
-  const {contacts}=await cfg()
-  const payload={phone:true,live:true,approved:true,brief:fields,contacts:[contacts[0].id]}
+  const {contacts,missing}=await cfg()
+  assert.deepEqual(contacts,[])
+  assert.deepEqual(missing,[])
+  const payload={phone:true,live:true,approved:true,brief:fields,contacts:[{number:'90000 00000'}]}
+  assert.match((await post('/start',{...payload,contacts:[]})).error,/recipients/)
+  assert.match((await post('/start',{...payload,contacts:[{number:'123'}]})).error,/valid Indian/)
+  assert.match((await post('/start',{...payload,approved:false})).error,/consent/)
   assert.match((await post('/start',payload)).error,/Callback check failed/)
   assert.equal(dials,0)
   connected=true
@@ -82,6 +87,9 @@ test('speech to registered single call, counter and ceiling with no live service
   const {owner,error}=await post('/start',payload)
   assert.ok(owner,error)
   assert.equal(dials,1)
+  assert.equal(request.user_config.user_phone_number,'+919000000000')
+  assert.deepEqual((await cfg()).contacts,[])
+  assert.doesNotMatch(scope,/9000000000/)
   assert.equal(request.app_config.app_version,2)
   assert.doesNotMatch(request.app_config.app_overrides.initial_bot_message,/AC service|samosa/i)
   assert.deepEqual(Object.keys(variables).sort(),['dial_ref','job_scope'])

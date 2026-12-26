@@ -227,6 +227,11 @@ summary{cursor:pointer;color:var(--green,#076752);margin-top:15px;font-size:14px
 #preview .contact{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line,#dde4df);padding:14px 0;margin:0;cursor:pointer}
 .contact input[type=checkbox]{width:18px;height:18px;margin:0}
 .contact small{margin-left:auto}
+#recipientNumbers{width:100%;min-height:48px;font-size:18px;letter-spacing:.04em}
+#recipientNumbers[aria-invalid=true]{border-color:#ad372c}
+#recipientError{display:block;color:#ad372c;margin:6px 0}
+#recipientError:empty{display:none}
+#preview .contact input{width:20px;min-height:20px;flex:none}
 .phoneResults{margin-top:14px;overflow-wrap:anywhere}
 .phoneResults p{margin:4px 0}
 .cards.single{grid-template-columns:minmax(0,1fr)}

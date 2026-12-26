@@ -1,5 +1,6 @@
 import {initLanguage, originalText, t} from './i18n.js'
 import {capture} from './mic.js'
+import {indianMobile} from './phone.js'
 
 const $ = s=>document.querySelector(s)
 const escape = value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
@@ -450,21 +451,36 @@ async function setup(config) {
   const label=desk.querySelector('h2'), tag=desk.querySelector('.tag'), help=desk.querySelector('p')
   const intro=originalText(help)
   const tip=$('#preview').nextElementSibling
-  const selected=()=>contacts.filter((c,i)=>$('#tester'+i)?.checked)
+  function recipients() {
+    const saved=contacts.filter((c,i)=>$('#tester'+i)?.checked)
+    const text=$('#recipientNumbers')?.value.trim()||''
+    const typed=text ? text.split(',').map(indianMobile) : []
+    const selected=[...saved,...typed.map(number=>({number,label:number}))]
+    let error=''
+    if (typed.includes('')) error='Enter a 10-digit Indian mobile number, with or without +91.'
+    else if (new Set(typed).size!==typed.length) error='Remove duplicate mobile numbers.'
+    else if (selected.length>(single?1:5)) error=single?'Choose one recipient.':'Choose up to five recipients.'
+    return {selected,error}
+  }
   let verified=false
   const loaded=Date.now()
   const remaining=()=>Math.ceil((cooldown-(Date.now()-loaded))/60000)
   function updateDial() {
-    const n=selected().length
-    tag.textContent=n+' selected'
+    const {selected,error}=recipients()
+    const n=selected.length
+    tag.textContent=error?'Check number':n+' selected'
+    if ($('#recipientError')) {
+      $('#recipientError').textContent=error
+      $('#recipientNumbers').setAttribute('aria-invalid',String(!!error))
+    }
     if (!dialingAllowed) {
       dial.disabled=true
       dial.textContent='Outbound calls disabled'
       return
     }
-    dial.disabled=!verified || !n || (single && n!==1) || !agree.checked || remaining()>0
+    dial.disabled=!!error || !verified || !n || !agree.checked || remaining()>0
     dial.textContent=remaining()>0?'Cooldown · refresh in '+remaining()+' min':
-      n===1?'Place 1 test call':'Place '+n+' test calls'
+      !n||error?'Choose a recipient':n===1?'Place 1 call':'Place '+n+' calls'
   }
   $('#checkCampaign').onclick=()=>task(async()=>{
     verified=false
@@ -483,7 +499,16 @@ async function setup(config) {
       $('#phoneInfo').textContent=err.message
     }
   },$('#checkCampaign'))
-  $('#preview').onchange=()=>{agree.checked=false; updateDial()}
+  $('#preview').oninput=e=>{
+    const input=$('#recipientNumbers')
+    if (single && input) {
+      if (e.target===input) {
+        for (const radio of $('#preview').querySelectorAll('input[type=radio]')) radio.checked=false
+      } else input.value=''
+    }
+    agree.checked=false
+    updateDial()
+  }
   agree.onchange=updateDial
   $('#brief').oninput=e=>{
     if (mode.value==='phone' && e.target!==agree) {
@@ -506,12 +531,15 @@ async function setup(config) {
     desk.classList.toggle('phone',phone)
     if (phone) $('#phoneSetup').before(desk)
     else $('.columns').append(desk)
-    label.textContent=phone?'Test contacts':'Vendor desk'
-    help.textContent=phone?'Select one consenting phone for the first test. Only numbers enrolled on this server are available.':intro
-    tip.innerHTML=phone?'<h3>First call checklist</h3><p>Use an active test campaign with your rented number. Connect both HTTPS tools, then check your campaign and approve a tester.</p>':''
+    label.textContent=phone?'Who should Munim call?':'Vendor desk'
+    help.textContent=phone?(single?'Enter an Indian mobile number'+(contacts.length?' or choose a saved contact.':'.'):'Enter up to five Indian mobile numbers separated by commas.'):intro
+    tip.innerHTML=phone?'<h3>Before calling</h3><p>Check that your campaign is active, retries are off and every recipient has agreed to the call.</p>':''
     if (phone) {
       if (single) tip.textContent='One immediate call. Verify the agent version and both callback URLs before approving.'
-      $('#preview').innerHTML=contacts.map((c,i)=>`<label class="contact">
+      $('#preview').innerHTML=`<label for="recipientNumbers">${single?'Recipient mobile':'Recipient mobiles'}</label>
+        <input type="tel" id="recipientNumbers" dir="ltr" inputmode="${single?'tel':'text'}" autocomplete="off"
+          maxlength="${single?22:120}" placeholder="+91 98765 43210" aria-describedby="recipientError">
+        <small id="recipientError" role="status"></small>`+contacts.map((c,i)=>`<label class="contact">
         <input type="${single?'radio':'checkbox'}" name="tester" id="tester${i}"><strong><bdi data-user-text>${escape(c.label)}</bdi></strong><small>Contact ${i+1}</small></label>`).join('')
       $('#hint').textContent='Real outbound calls use Sarvam credits. No browser tabs needed.'
       $('#phoneInfo').textContent=missing.length?'Set in .env and restart: '+missing.join(', '):single?'Ready for a callback check.':'Ready for a read-only campaign check.'
@@ -543,7 +571,8 @@ async function setup(config) {
     brief.ceiling=Number(brief.ceiling||0)
     await task(async()=>{
       const phone=mode.value==='phone'
-      const chosen=phone?selected():[]
+      const {selected:chosen,error}=phone?recipients():{selected:[]}
+      if (error) throw Error(error)
       if (phone && !dialingAllowed) throw Error('Outbound calls are disabled on this server.')
       if (phone && (!verified || !chosen.length || !agree.checked)) throw Error('Check phone setup, select a contact and confirm permission.')
       if (phone && !confirm(t('Place real calls to {0}?',chosen.map(c=>c.label).join(', '))+'\n'+
@@ -559,7 +588,7 @@ async function setup(config) {
         live:phone||mode.value==='live',
         phone,
         approved:phone,
-        contacts:chosen.map(c=>c.id),
+        contacts:chosen.map(c=>c.id||{number:c.number}),
         advisorModel:$('#advisorModel').value,
         voiceId:voice.voiceId,
         voiceSpeaker:voice.voiceSpeaker,

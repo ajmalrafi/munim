@@ -9,7 +9,7 @@ From the project root in PowerShell, review the changes before committing. These
 ~~~powershell
 git switch -c render-ready
 git add -u
-git add docs/RENDER.md public/microphone.svg scripts/check-render.js scripts/connect-voice.ps1 tests/phone-flow.test.js tests/render.test.js tests/voice-webhook.test.js munim-voice-hooks
+git add docs/RENDER.md public/microphone.svg public/phone.js scripts/check-render.js scripts/connect-voice.ps1 tests/phone-flow.test.js tests/recipients.test.js tests/render.test.js tests/voice-webhook.test.js munim-voice-hooks
 git diff --cached --stat
 git diff --cached --check
 node scripts/check-secrets.js --staged
@@ -75,7 +75,8 @@ In Render → service → Environment, add the following only after committing. 
 | VOICE_AGENT_VERSION | Numeric revision of the corrected committed agent |
 | VOICE_CONNECTION_ID | Existing VOICE_CONNECTION value |
 | VOICE_CALLER_NUMBER | Existing VOICE_CALLER_ID value for the rented outbound line |
-| VOICE_TEST_NUMBERS | One consenting test recipient in international format, +91 followed by ten digits. Verify it manually. |
+
+Enter the recipient in the dashboard for each call. No recipient environment variable is required. Optionally set VOICE_TEST_NUMBERS to a comma-separated list of up to five Indian mobiles to show masked shortcuts. These shortcuts do not restrict which recipients the signed-in user can enter.
 
 Choose **Phone → Check single-call setup**. This tests both public paths against the running process without placing calls. It does not inspect the hosted agent's saved credentials. The dial button stays disabled. Only set **VOICE_ENABLE_CALLS=true** after a separate decision to authorize real calls. Each call still needs an enrolled contact and explicit approval.
 

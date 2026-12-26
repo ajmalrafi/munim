@@ -14,7 +14,7 @@ On Windows after a reboot, run `npm start` and then `npm run voice:connect` in a
 
 Set `VOICE_DIAL_MODE=single`, `VOICE_CONNECTION_ID` and the rented `VOICE_CALLER_NUMBER` in international format. Skip campaign creation and scheduling. Use a committed product-neutral agent with both HTTPS tools. The original AC test agent v1 has a fixed AC greeting and is blocked.
 
-Use Munim’s `POST /phone/check` for a no-dial reachability check. It verifies both paths reach this process. It cannot inspect the published agent’s tool URLs, credentials or prompt. Verify those separately. Only after explicit approval, use Munim’s `POST /start` for a single enrolled recipient. It registers the private target and ceiling before dialing immediately. A standalone provider request with a fresh UUID bypasses that registration. A negotiation for 100 samosas with a desired ₹1,000–₹2,000 total uses bargain mode, target ₹1,000 and private ceiling ₹2,000.
+Use Munim’s `POST /phone/check` for a no-dial reachability check. It verifies both paths reach this process. It cannot inspect the published agent’s tool URLs, credentials or prompt. Verify those separately. Only after explicit approval, use Munim’s `POST /start` for a single consenting recipient. It registers the private target and ceiling before dialing immediately. A standalone provider request with a fresh UUID bypasses that registration. A negotiation for 100 samosas with a desired ₹1,000–₹2,000 total uses bargain mode, target ₹1,000 and private ceiling ₹2,000.
 
 ## Which credential does what?
 
@@ -22,7 +22,7 @@ Use Munim’s `POST /phone/check` for a no-dial reachability check. It verifies 
 |---|---|---|
 | Munim → Sarvam | Workspace API key | The server reads SARVAM_API_KEY and sends X-API-Key for Voice Agents. VOICE_KEY overrides it only for voice management. |
 | Sarvam → Munim | Your own tool credential | VOICE_TOOL_SECRET, duplicated into a masked Bearer secret in the agent editor. |
-| Caller number → your mobile | Outbound connection | The rented number is selected in the campaign. VOICE_TEST_NUMBERS holds the recipient. |
+| Caller number → your mobile | Outbound connection | The rented number is selected in the campaign. Enter the recipient in the dashboard. |
 
 [Open the Voice Agents dashboard](https://indus.sarvam.ai/samvaad) and select the same workspace at every step. You can perform the read-only check below before creating an agent or buying a number.
 
@@ -52,7 +52,7 @@ In the project directory run `git check-ignore .env`. Verify it prints `.env`. I
 | VOICE_AGENT | Agent ID, separate from the published version number |
 | VOICE_AGENT_VERSION | Required positive integer version. Campaigns must match it. |
 | VOICE_CAMPAIGN | Active outbound campaign ID in campaign mode |
-| VOICE_TEST_NUMBERS | Start with one consenting mobile in +91 followed by ten digits. Later use up to five distinct mobiles, comma separated. |
+| VOICE_TEST_NUMBERS | Optional saved shortcuts for up to five Indian mobiles, comma separated. Enter numbers directly in the dashboard without setting this variable. |
 | VOICE_TOOL_SECRET | Generate a new private random string of at least 32 characters. Use this same string in the two Sarvam tools as a Bearer credential. |
 | VOICE_CALLBACK_ORIGIN | Stable public HTTPS origin matching both published tool URLs, without a path. Restart after changing it. |
 | VOICE_CALLBACK_PORT | Set to 4175 for a separate loopback port that serves the two voice tools only. |
@@ -77,7 +77,7 @@ In Deploy → Campaigns → Create Campaign, select the committed agent version 
 
 - For a free local walkthrough run `python tests/phone_test.py` with Python Playwright and desktop Edge. It starts an isolated process and mocks every external fetch.
 - For the live test, choose **Phone** in the negotiation mode selector. Read any missing settings and restart after editing them. Click **Check campaign**. This performs a GET for campaign status, agent ID and retry settings. It does not submit contacts or verify the rented line, balance or actual call delivery.
-- Review the request, quantity, goal, target and private limit. Select only your own masked contact. Tick the permission checkbox. Click **Place 1 test call** and verify the contact and scope in the paid-call dialog. Cancel preserves the draft. Accepting the dialog can queue a real call.
+- Review the request, quantity, goal, target and private limit. Enter your mobile number or choose a saved contact. Tick the permission checkbox. Click **Place 1 call** and verify the contact and scope in the paid-call dialog. Cancel preserves the draft. Accepting the dialog can queue a real call.
 - As the vendor, accept disclosure and say “बारह सौ रुपये।” When asked, say “सब included है, साढ़े दस बजे आ सकता हूँ।” Try a fixed ₹1,000 total, listen to the readback and confirm the full terms. Answer any permission-to-share question separately. End normally.
 - Check for the submitted cohort, call progress, transcript, matching verified amount, slot and evidence. The server polls approximately every ten seconds. The first call has no competing vendor. An explicit refusal, transcript conflict or missing tool evidence must stay out of the ranking.
 - On timeout, check the Sarvam campaign and call logs before resubmission. A submission can succeed even if the response is lost. The local process applies a ten-minute cooldown. Manage queued calls and cancellations in the provider dashboard. Keep repeat attempts off while testing.
