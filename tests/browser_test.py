@@ -241,6 +241,53 @@ def voice(owner):
     print("PASS simulated microphone, speech transcription, unscheduled quote")
 
 
+def voice_settings(page, base):
+    page.goto(base)
+    page.reload()
+    page.fill("#request", "Draft before settings")
+    sel = page.locator("#voiceOutput")
+    expect(sel).to_be_visible()
+    expect(sel).to_have_value("builtin:shubh")
+    opts = sel.locator("option").evaluate_all("els => els.map(e => [e.value, e.textContent])")
+    assert opts[0][0] == "builtin:shubh" and "Male" in opts[0][1], opts
+    assert opts[1][0] == "builtin:priya" and "Female" in opts[1][1], opts
+    assert opts[-1] == ["__create__", "+ Create a new Voice"], opts
+    sel.select_option("builtin:priya")
+    expect(sel).to_have_value("builtin:priya")
+    sel.select_option("__create__")
+    expect(page).to_have_url(base + "#settings")
+    expect(page.locator("#settings")).to_be_visible()
+    expect(page.locator("#setup")).to_be_hidden()
+    for width in [320, 360, 768, 1280]:
+        page.set_viewport_size({"width": width, "height": 800})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+    page.fill("#cloneName", "Founder Voice")
+    wav_bytes = b"RIFF" + (1000).to_bytes(4, "little") + b"WAVEfmt " + bytes(1000)
+    page.set_input_files("#cloneFile", {"name": "sample.wav", "mimeType": "audio/wav", "buffer": wav_bytes})
+    expect(page.locator("#cloneSampleAudio")).to_be_visible()
+    expect(page.locator("#cloneSubmitBtn")).to_be_enabled()
+    page.click("#cloneSubmitBtn")
+    expect(page.locator("#cloneStatus")).to_contain_text("Founder Voice")
+    expect(page.locator("#clonedVoicesList")).to_contain_text("Founder Voice")
+    page.click("#useClonedBtn")
+    expect(page.locator("#setup")).to_be_visible()
+    expect(page.locator("#request")).to_have_value("Draft before settings")
+    opts2 = sel.locator("option").evaluate_all("els => els.map(e => [e.value, e.textContent])")
+    assert opts2[0][0] == "builtin:shubh"
+    assert opts2[1][0] == "builtin:priya"
+    assert opts2[2][0].startswith("cloned:") and "Founder Voice" in opts2[2][1], opts2
+    assert opts2[-1] == ["__create__", "+ Create a new Voice"], opts2
+    expect(sel).to_have_value(opts2[2][0])
+    page.click("#settingsLink")
+    expect(page.locator("#settings")).to_be_visible()
+    page.locator('#clonedVoicesList [data-voice-action="delete"]').first.click()
+    expect(page.locator("#clonedVoicesList")).not_to_contain_text("Founder Voice")
+    page.set_viewport_size({"width": 375, "height": 810})
+    page.click("#backHome")
+    expect(sel).to_have_value("builtin:shubh")
+    print("PASS voice dropdown order, + Create redirect, Settings voice cloning, selection, delete and layout")
+
+
 def run(base):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
@@ -263,7 +310,7 @@ def run(base):
         context.on("weberror", lambda event: errors.append(str(event.error)))
         owner = context.new_page()
         owner.on("dialog", lambda dialog: dialog.accept())
-        for test in [lambda page: navigation(page, base), workspace, bookings, availability, document, voice]:
+        for test in [lambda page: navigation(page, base), workspace, lambda page: voice_settings(page, base), bookings, availability, document, voice]:
             test(owner)
             assert not errors, errors
         browser.close()

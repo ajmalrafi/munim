@@ -41,4 +41,4 @@ npm run check:rooms   # Metered Hindi, Tamil and Malayalam browser-room APIs, no
   docker build -t munim .
   docker run -p 4173:4173 --env-file .env munim
   ```
-- **Render**: Connect your repo with `render.yaml` and add `SARVAM_API_KEY` in the Render dashboard.
+- **Render Free** — Follow the [publishing and Sarvam credential guide](docs/RENDER.md). The dashboard, backend and callback tools run on one HTTPS service. Outbound dialing starts disabled.

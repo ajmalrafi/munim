@@ -14,6 +14,8 @@
     "check:secrets": "node scripts/check-secrets.js --all",
     "check:sarvam": "node scripts/check-sarvam.js",
     "check:rooms": "node scripts/check-live-rooms.js",
-    "voice:ids": "node scripts/voice-ids.js"
+    "check:render": "node scripts/check-render.js",
+    "voice:ids": "node scripts/voice-ids.js",
+    "voice:connect": "powershell.exe -NoProfile -File scripts/connect-voice.ps1"
   }
 }

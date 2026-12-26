@@ -32,11 +32,13 @@ test('E2E HTTP flow: /health, /config, /start, /join, /reply, /book, /decision, 
 
     const cfg = await (await fetch(base + '/config')).json()
     assert.ok(Array.isArray(cfg.models) && cfg.models.length >= 4)
+    assert.deepEqual(cfg.voices.map(v => v.id), ['shubh', 'priya'])
 
     const tomorrow = new Date(Date.now() + 86400000 * 2).toISOString().slice(0, 10)
     const started = await postJson(base, '/start', {
       live: false,
       phone: false,
+      voiceSpeaker: 'priya',
       brief: { request: '2 Split AC wet service', goal: 'bargain', persona: 'balanced', locality: 'Patna', date: tomorrow, start: '10:00', end: '13:00', target: 1500, ceiling: 2000 }
     })
     assert.equal(started.status, 200)
@@ -45,6 +47,10 @@ test('E2E HTTP flow: /health, /config, /start, /join, /reply, /book, /decision, 
 
     const s1 = await postJson(base, '/state', {}, owner)
     assert.equal(s1.data.calls.length, 3)
+    assert.equal(s1.data.voiceSpeaker, 'priya')
+    assert.equal(s1.data.voiceId, '')
+    const badDel = await postJson(base, '/voices/delete', { id: '../bad' })
+    assert.equal(badDel.status, 400)
     const vendorToken = s1.data.calls[0].token
 
     // Confirm call recording endpoint is removed
@@ -101,7 +107,12 @@ test('PWA assets: manifest, service worker, and icons are served with valid head
     assert.equal(swRes.status, 200)
     assert.match(swRes.headers.get('content-type') || '', /text\/javascript/i)
     assert.equal(swRes.headers.get('cache-control'), 'no-cache')
-    assert.match(await swRes.text(), /munim-shell-v3/)
+    const worker=await swRes.text()
+    assert.match(worker, /munim-shell-v4/)
+    assert.ok(worker.includes('/microphone.svg'))
+    const mic=await fetch(base+'/microphone.svg')
+    assert.equal(mic.status,200)
+    assert.match(mic.headers.get('content-type'),/image\/svg\+xml/)
 
     for (const iconPath of ['/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png']) {
       const iconRes = await fetch(base + iconPath)

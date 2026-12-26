@@ -1,6 +1,20 @@
 # Munim · First Sarvam phone test
 
-**First milestone:** one authorised tester answers an outbound call, agrees to a quote and sees the same rupees and time on the dashboard. The browser and phone tests use fixtures. The first carrier call still needs your workspace.
+**Deploying on Render?** Follow the [Render guide](../RENDER.md) for direct HTTPS callbacks. Skip the local tunnel and Vercel steps.
+
+## Stable callback hostname on this development machine
+
+The dedicated Vercel project serves `https://munim-voice-hooks.vercel.app/voice/record_quote` and `https://munim-voice-hooks.vercel.app/voice/get_lowest_live_quote`. Keep `VOICE_CALLBACK_ORIGIN=https://munim-voice-hooks.vercel.app` and `VOICE_CALLBACK_PORT=4175` on the local server. Only the callback handlers and a landing page deploy to Vercel. They sign each event with the incoming Bearer credential and send the signed event to the running Munim instance. Vercel does not need a saved copy of the key.
+
+On Windows after a reboot, run `npm start` and then `npm run voice:connect` in a second terminal. The second command uses the linked Vercel project and Cloudflare CLI. It starts a tunnel if needed and updates the free deployment when the tunnel changes. Keep the PC and server running throughout a negotiation. The stable hostname alone does not keep the backend online. Before publishing any Sarvam version, verify both tool URLs and the Bearer credential in the hosted draft.
+
+**First milestone:** one authorised tester answers an outbound call, agrees to a quote and sees the same rupees and time on the dashboard. Run `node --test tests/phone-flow.test.js` to check the flow locally with simulated speech, dialing and tool responses.
+
+## Immediate single-call mode
+
+Set `VOICE_DIAL_MODE=single`, `VOICE_CONNECTION_ID` and the rented `VOICE_CALLER_NUMBER` in international format. Skip campaign creation and scheduling. Use a committed product-neutral agent with both HTTPS tools. The original AC test agent v1 has a fixed AC greeting and is blocked.
+
+Use Munim’s `POST /phone/check` for a no-dial reachability check. It verifies both paths reach this process. It cannot inspect the published agent’s tool URLs, credentials or prompt. Verify those separately. Only after explicit approval, use Munim’s `POST /start` for a single enrolled recipient. It registers the private target and ceiling before dialing immediately. A standalone provider request with a fresh UUID bypasses that registration. A negotiation for 100 samosas with a desired ₹1,000–₹2,000 total uses bargain mode, target ₹1,000 and private ceiling ₹2,000.
 
 ## Which credential does what?
 
@@ -36,10 +50,11 @@ In the project directory run `git check-ignore .env`. Verify it prints `.env`. I
 | VOICE_ORG | Organisation ID |
 | VOICE_WORKSPACE | Workspace ID |
 | VOICE_AGENT | Agent ID, separate from the published version number |
-| VOICE_AGENT_VERSION | Pin the expected positive integer version. A missing or different campaign version fails the check when pinned. |
-| VOICE_CAMPAIGN | Active outbound campaign ID |
+| VOICE_AGENT_VERSION | Required positive integer version. Campaigns must match it. |
+| VOICE_CAMPAIGN | Active outbound campaign ID in campaign mode |
 | VOICE_TEST_NUMBERS | Start with one consenting mobile in +91 followed by ten digits. Later use up to five distinct mobiles, comma separated. |
 | VOICE_TOOL_SECRET | Generate a new private random string of at least 32 characters. Use this same string in the two Sarvam tools as a Bearer credential. |
+| VOICE_CALLBACK_ORIGIN | Stable public HTTPS origin matching both published tool URLs, without a path. Restart after changing it. |
 | VOICE_CALLBACK_PORT | Set to 4175 for a separate loopback port that serves the two voice tools only. |
 
 Use a password manager to generate the tool secret. The server uses this credential to authenticate incoming Sarvam requests. It is independent of the Sarvam workspace key used for outbound requests. Restart Munim after changing settings.
@@ -47,7 +62,7 @@ Use a password manager to generate the tool secret. The server uses this credent
 ## 3. Connect the tools
 
 1. Run `npm start`. Open [Munim](http://127.0.0.1:4173). Keep the process running. Phone sessions and callback references live in this process.
-2. Forward **only port 4175** using a public HTTPS tunnel. For example, with the Cloudflare CLI installed, run `cloudflared tunnel --url http://127.0.0.1:4175` in a second terminal. Retain the generated HTTPS origin. The dashboard on 4173 stays local. A new temporary URL requires updating both tools.
+2. Forward **only port 4175** using a public HTTPS tunnel. For example, with the Cloudflare CLI installed, run `cloudflared tunnel --url http://127.0.0.1:4175` in a second terminal. Save the generated HTTPS origin in VOICE_CALLBACK_ORIGIN and restart Munim. The dashboard on 4173 stays local. A new temporary URL requires updating both tools.
 3. Configure the [four states and instructions](AGENT.md). Map `job_scope` and `dial_ref` as string inputs, including their cohort variable mappings. Keep the dial reference hidden from the language model. Initialize the numeric `quote_revision` to 0. Choose the platform Interaction ID in the tool editor.
 4. Add the two [JSON tools](tools.openapi.json) with Bearer authentication, pointing at the public origin plus `/voice/record_quote` and `/voice/get_lowest_live_quote`. Save the returned revision from each successful record_quote. Use JSON integers for revision and rupees, and booleans for flags. [Sarvam API tools](https://docs.sarvam.ai/voice-agents/build/tools/https-tool)
 5. Test the ingress in the agent editor with a synthetic dial reference. A valid credential plus an unknown dial reference should return HTTP 200 with action stop. A 401 indicates a credential problem. A 404 suggests the port or path is wrong. This check verifies reachability only. The live actions require a Munim-generated dial reference. Publish the new agent version and pin it in the campaign. Confirm zero retries and no queued recipients before enabling outbound dialing.
@@ -61,8 +76,8 @@ In Deploy → Campaigns → Create Campaign, select the committed agent version 
 ## 5. Rehearse, then place one call
 
 - For a free local walkthrough run `python tests/phone_test.py` with Python Playwright and desktop Edge. It starts an isolated process and mocks every external fetch.
-- For the live test, choose **Phone** in the negotiation mode selector. Read any missing settings and restart after editing them. Click **Check campaign**. This performs a GET for campaign status, agent ID and retry settings. It does not submit contacts or verify the rented line, balance, tunnel or actual call delivery.
-- Review tomorrow’s service window and AC count. Select only your own masked contact. Tick the permission checkbox. Click **Place 1 test call** and verify the contact and scope in the paid-call dialog. Cancel preserves the draft. Accepting the dialog can queue a real call.
+- For the live test, choose **Phone** in the negotiation mode selector. Read any missing settings and restart after editing them. Click **Check campaign**. This performs a GET for campaign status, agent ID and retry settings. It does not submit contacts or verify the rented line, balance or actual call delivery.
+- Review the request, quantity, goal, target and private limit. Select only your own masked contact. Tick the permission checkbox. Click **Place 1 test call** and verify the contact and scope in the paid-call dialog. Cancel preserves the draft. Accepting the dialog can queue a real call.
 - As the vendor, accept disclosure and say “बारह सौ रुपये।” When asked, say “सब included है, साढ़े दस बजे आ सकता हूँ।” Try a fixed ₹1,000 total, listen to the readback and confirm the full terms. Answer any permission-to-share question separately. End normally.
 - Check for the submitted cohort, call progress, transcript, matching verified amount, slot and evidence. The server polls approximately every ten seconds. The first call has no competing vendor. An explicit refusal, transcript conflict or missing tool evidence must stay out of the ranking.
 - On timeout, check the Sarvam campaign and call logs before resubmission. A submission can succeed even if the response is lost. The local process applies a ten-minute cooldown. Manage queued calls and cancellations in the provider dashboard. Keep repeat attempts off while testing.

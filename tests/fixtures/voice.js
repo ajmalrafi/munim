@@ -16,8 +16,29 @@ audio.writeUInt16LE(16,34)
 audio.write('data',36)
 audio.writeUInt32LE(audio.length-44,40)
 
-globalThis.fetch=async (url,{body})=>{
+const clonedVoices=[]
+
+globalThis.fetch=async (url,{method='GET',body})=>{
   const path=new URL(url).pathname
+  if (path==='/voices' && method==='GET') {
+    return Response.json({voices:clonedVoices})
+  }
+  if (path==='/voices/create' && method==='POST') {
+    const name=body.get('name')||'Cloned voice'
+    const language=body.get('language')||'hi-IN'
+    const entry={id:'svc-demo-'+(clonedVoices.length+1),name,language}
+    clonedVoices.unshift(entry)
+    return Response.json({voice_id:entry.id,name:entry.name,language:entry.language})
+  }
+  if (path.startsWith('/voices/delete/') && method==='DELETE') {
+    const id=decodeURIComponent(path.slice('/voices/delete/'.length))
+    const idx=clonedVoices.findIndex(v=>v.id===id)
+    if (idx>=0) clonedVoices.splice(idx,1)
+    return new Response(null,{status:204})
+  }
+  if (path==='/voices/clone' && method==='POST') {
+    return Response.json({audio:audio.toString('base64')})
+  }
   if (path==='/speech-to-text' || path==='/v2/dictate') {
     assert.equal(body.get('language_code'),path==='/v2/dictate'?'auto':'unknown')
     const wav=Buffer.from(await body.get('file').arrayBuffer())
@@ -37,7 +58,7 @@ globalThis.fetch=async (url,{body})=>{
   const input=JSON.parse(data.messages.at(-1).content)
   if (typeof input==='string') {
     assert.ok(input.includes('நாற்காலி'))
-    const fields={request:'Wholesale quotation for 50 chairs',goal:'quote',locality:'',date:'',start:'',end:'',
+    const fields={request:'Wholesale quotation for 50 chairs',goal:'quote',persona:'balanced',locality:'',date:'',start:'',end:'',
       target:0,ceiling:0,clarification:'',timingEvidence:'',priceEvidence:''}
     return Response.json({choices:[{message:{content:JSON.stringify(fields)}}]})
   }

@@ -22,16 +22,26 @@ function workspaceSettings(missing) {
 export function setup() {
   const missing=[]
   const {org,workspace,key}=workspaceSettings(missing)
-  const [app,campaign]=['AGENT','CAMPAIGN'].map(k=>{
+  const mode=setting('VOICE_DIAL_MODE')||'campaign'
+  if (!['single','campaign'].includes(mode)) missing.push('VOICE_DIAL_MODE (single or campaign)')
+  const single=mode==='single'
+  const [app,campaign]=(single?['AGENT']:['AGENT','CAMPAIGN']).map(k=>{
     const value=setting('VOICE_'+k)
     if (!value || !/^[\w-]+$/.test(value)) missing.push('VOICE_'+k)
     return value
   })
+  const version=Number(setting('VOICE_AGENT_VERSION'))
+  if (!Number.isSafeInteger(version)||version<1) missing.push('VOICE_AGENT_VERSION')
+  if (version===1 && app?.startsWith('Munim-AC-Te-')) missing.push('Product-capable VOICE_AGENT_VERSION (v1 uses AC service)')
+  const connection=setting('VOICE_CONNECTION_ID')||setting('VOICE_CONNECTION')
+  const caller=setting('VOICE_CALLER_NUMBER')||setting('VOICE_CALLER_ID')
+  if (single && !/^[\w-]+$/.test(connection||'')) missing.push('VOICE_CONNECTION_ID')
+  if (single && !/^\+\d{8,15}$/.test(caller||'')) missing.push('VOICE_CALLER_NUMBER')
   const numbers=(setting('VOICE_TEST_NUMBERS')||'').split(',').map(s=>s.trim())
   if (numbers.length>5 || numbers.some(n=>!/^\+91[6-9]\d{9}$/.test(n)) ||
       new Set(numbers).size!==numbers.length)
     missing.push('VOICE_TEST_NUMBERS (1–5 distinct +91 mobiles)')
-  return {missing,config:missing.length ? null : {key,org,workspace,app,campaign,numbers}}
+  return {missing,config:missing.length ? null : {key,org,workspace,app,campaign,numbers,single,version,connection,caller}}
 }
 
 export function settings() {
@@ -43,6 +53,7 @@ export function contacts(config) {
 }
 
 export function select(config,ids) {
+  if (config.single && ids?.length!==1) throw Error('Select exactly one contact for a single call.')
   if (!Array.isArray(ids) || !ids.length || ids.length>5 || new Set(ids).size!==ids.length)
     throw Error('Select at least one enrolled test contact.')
   const numbers=ids.map(id=>config.numbers.find(n=>contact(n).id===id))
@@ -94,6 +105,7 @@ export async function listCampaigns() {
 }
 
 export async function check(config,signal=AbortSignal.timeout(10000)) {
+  if (config.single) return {single:true,version:config.version}
   const campaign=await (await request(config,campaignPath(config),null,signal)).json()
   if (campaign.campaign_id!==config.campaign) throw Error('Campaign ID mismatch. Check VOICE_CAMPAIGN.')
   if (campaign.status!=='active') throw Error('Activate the test campaign in Sarvam first.')
@@ -109,11 +121,34 @@ export async function check(config,signal=AbortSignal.timeout(10000)) {
   return {version:version||null}
 }
 
+function variables(run,c) {
+  return {job_scope:agentScope(run.brief),dial_ref:c.remoteId}
+}
+
 export async function launch(run,config) {
   const {numbers}=config
+  if (config.single) {
+    if (numbers.length!==1 || run.calls.length!==1) throw Error('A single call requires one contact.')
+    const path='outbounds/v1/orgs/'+config.org+'/workspaces/'+config.workspace+'/outbounds'
+    const payload={
+      app_config:{
+        app_id:config.app,app_version:config.version,app_type:'agent',
+        connection_config:{connection_id:config.connection,agent_phone_number:config.caller},
+        agent_variables:variables(run,run.calls[0]),
+        app_overrides:{initial_bot_message:"Hello, I'm Munim, a customer's AI assistant. I have a short enquiry. The customer may listen to the recording. May I proceed and record?"}
+      },
+      user_config:{user_phone_number:numbers[0]}
+    }
+    // This POST dials immediately. Never retry an ambiguous submission.
+    const result=await (await request(config,path,payload,run.signal)).json()
+    if (!result.attempt_id) throw Error('Missing attempt ID. Check call logs before dialing again.')
+    run.attemptId=result.attempt_id
+    run.notice='Single call submitted · waiting for call results'
+    return
+  }
   const users=run.calls.map(c=>{
     return {user_identifier:c.remoteId,user_phone_number:numbers[c.id],
-      app_variables:{job_scope:agentScope(run.brief),persona_style:run.brief.persona||'balanced',dial_ref:c.remoteId,...(run.anchor?.total?{anchor_proof:`Past bill ${run.anchor.total} rupay`}:{})}}
+      app_variables:variables(run,c)}
   })
   // A submission timeout may have queued calls. Never resubmit automatically.
   const path=campaignPath(config)+'/cohorts/stream'
@@ -158,6 +193,12 @@ export async function applyAttempt(run,c,a,loadTranscript,analyze=review) {
   c.finished=Date.parse(/Z|[+-]\d\d:\d\d$/.test(a.end_datetime)?a.end_datetime:a.end_datetime+'Z')
   if (!Number.isFinite(c.finished)) return endCall(c,'Unknown call time')
   c.interaction=a.interaction_id
+  if (run.brief.goal!=='availability' && c.liveQuote?.phase!=='confirmed') {
+    // A spoken readback cannot replace missing tool evidence. Avoid billing
+    // the customer for an AI review which cannot make this quote eligible.
+    return endCall(c,c.liveQuote?.phase==='over_limit'?'Above your limit':
+      c.liveQuote?'No verified agreement':'No quote callback received. Check agent tools and tunnel.')
+  }
   c.progress='Reviewing transcript'
   c.reviewStatus='Reviewing'
   try {
@@ -182,7 +223,7 @@ function analytics(config) {
 }
 
 export async function sync(run,config) {
-  if (run.syncing || !run.cohort || run.signal.aborted) return
+  if (run.syncing || (!run.cohort && !run.attemptId) || run.signal.aborted) return
   const open=run.calls.filter(c=>c.stage==='dialing')
   if (!open.length) return
   run.syncing=true
@@ -205,17 +246,18 @@ export async function sync(run,config) {
       run.processing=false
       run.rejected=info.result?.rejected_records||0
     }
-    query.set('filter_conditions',JSON.stringify([{field:'cohort_id',operator:'equals',value:run.cohort}]))
+    if (!run.attemptId) query.set('filter_conditions',JSON.stringify([{field:'cohort_id',operator:'equals',value:run.cohort}]))
     const payload=await get('attempts?'+query)
     const items=Array.isArray(payload?.items)?payload.items:[]
     await Promise.all(open.map(async c=>{
-      const attempt=items.filter(a=>a.campaign_id===config.campaign && a.cohort_id===run.cohort &&
+      const attempt=run.attemptId ? items.find(a=>a.attempt_id===run.attemptId) :
+        items.filter(a=>a.campaign_id===config.campaign && a.cohort_id===run.cohort &&
         a.user_identifier===c.remoteId).sort((a,b)=>(Number(b.retry_attempt)||0)-(Number(a.retry_attempt)||0))[0]
       if (attempt) await applyAttempt(run,c,attempt,id=>get('transcripts/'+encodeURIComponent(id)))
-      else if (!c.liveQuote && Date.now()-run.created>10*60000) endCall(c,'No result after 10 min · check campaign')
+      else if (!c.liveQuote && Date.now()-run.created>10*60000) endCall(c,'No result after 10 min · check call logs')
     }))
     run.notice=run.rejected?'Some contacts rejected · check Sarvam campaign':
-      run.calls.some(c=>c.stage==='dialing')?'Waiting for call results · checking every 10 seconds':'Campaign review complete'
+      run.calls.some(c=>c.stage==='dialing')?'Waiting for call results · checking every 10 seconds':'Call review complete'
   } catch {
     run.notice='Analytics delayed · check Voice Agents dashboard'
   } finally {run.syncing=false}

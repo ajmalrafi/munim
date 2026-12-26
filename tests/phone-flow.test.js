@@ -1,0 +1,102 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {once} from 'node:events'
+
+// No network outside loopback. Exercise the actual request handlers with
+// synthetic Sarvam responses, including a callback during the outbound POST.
+test('speech to registered single call, counter and ceiling with no live services',async t=>{
+  Object.assign(process.env,{
+    SARVAM_API_KEY:'mock',VOICE_KEY:'mock',VOICE_ORG:'org',VOICE_WORKSPACE:'ws',
+    VOICE_AGENT:'Munim-AC-Te-test',VOICE_AGENT_VERSION:'2',VOICE_DIAL_MODE:'single',VOICE_ENABLE_CALLS:'true',
+    MUNIM_ADMIN_PASSWORD:'',
+    VOICE_CALLBACK_PORT:'0',VOICE_CALLBACK_ORIGIN:'https://callback.invalid',
+    VOICE_TOOL_SECRET:'x'.repeat(36),VOICE_CONNECTION_ID:'line',
+    VOICE_CALLER_NUMBER:'+911111111111',VOICE_TEST_NUMBERS:'+919000000000'
+  })
+  const {createServer}=await import('../src/server.js')
+  const server=createServer().listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>server.close())
+  const base='http://127.0.0.1:'+server.address().port
+  const localFetch=globalThis.fetch
+  async function post(path,data,token='') {
+    const audio=Buffer.isBuffer(data)
+    const result=await localFetch(base+path,{method:'POST',
+      headers:{'Content-Type':audio?'audio/wav':'application/json','X-Munim':'browser',Authorization:token},
+      body:audio?data:JSON.stringify(data)})
+    return result.json()
+  }
+  const transcript='Negotiate for 100 samosas in Pune. Desired range is between ₹1,000 and ₹2,000. Highest you can go is 2000.'
+  let connected=false, dials=0, scope, request, variables
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    const {origin,pathname}=new URL(url)
+    if (origin==='https://callback.invalid') {
+      assert.equal(opts.headers.Authorization,undefined)
+      if (!connected) throw Error('DNS failure')
+      return localFetch(base+pathname,opts)
+    }
+    if (pathname==='/v2/dictate') return Response.json({text:transcript,language_code:'en-IN'})
+    if (pathname==='/v2/chat/completions') {
+      const fields={request:'100 samosas',goal:'quote',persona:'polite',locality:'Pune',
+        date:'',start:'',end:'',target:0,ceiling:0,clarification:'',timingEvidence:'',priceEvidence:''}
+      return Response.json({choices:[{message:{content:JSON.stringify(fields)}}]})
+    }
+    if (pathname.endsWith('/attempts')) return Response.json({items:[]})
+    assert.equal(pathname,'/api/outbounds/v1/orgs/org/workspaces/ws/outbounds')
+    dials++
+    request=JSON.parse(opts.body)
+    variables=request.app_config.agent_variables
+    scope=variables.job_scope
+    return Response.json({attempt_id:'example'})
+  })
+  const wav=Buffer.alloc(1200)
+  wav.write('RIFF')
+  const {text}=await post('/transcribe',wav)
+  assert.equal(text,transcript)
+  const {fields}=await post('/brief',{text})
+  assert.deepEqual([fields.goal,fields.target,fields.ceiling,fields.persona,fields.locality],
+    ['bargain',1000,2000,'polite','Pune'])
+  for (const [text,goal,target,ceiling] of [
+    ['Negotiate for 100 samosas. Budget 1000 to 2500. Hard cap 2000.','bargain',1000,2000],
+    ['100 समोसे, मोलभाव करना, बजट 1000 से 2000','bargain',1000,2000],
+    ['Quote only for 100 samosas. Desired range 1000 to 2000.','quote',0,2000],
+    ['Check stock only for 100 samosas. Budget 1000 to 2000.','availability',0,0],
+    ['Negotiate for 100 samosas. Highest you can go is 2000.','bargain',0,2000],
+    ['Negotiate for a maximum 100 samosas.','bargain',0,0],
+    ['Negotiate for 100 samosas. Price range 10 to 20 per piece.','bargain',0,0]
+  ]) {
+    const {fields:b}=await post('/brief',{text})
+    assert.deepEqual([b.goal,b.target,b.ceiling],[goal,target,ceiling],text)
+  }
+  const cfg=async()=> (await (await localFetch(base+'/config')).json()).phone
+  process.env.VOICE_AGENT_VERSION='1'
+  assert.match((await cfg()).missing.join(' '),/AC service/)
+  process.env.VOICE_AGENT_VERSION='2'
+  const {contacts}=await cfg()
+  const payload={phone:true,live:true,approved:true,brief:fields,contacts:[contacts[0].id]}
+  assert.match((await post('/start',payload)).error,/Callback check failed/)
+  assert.equal(dials,0)
+  connected=true
+  assert.equal((await post('/phone/check',{})).single,true)
+  assert.equal(dials,0)
+  const {owner,error}=await post('/start',payload)
+  assert.ok(owner,error)
+  assert.equal(dials,1)
+  assert.equal(request.app_config.app_version,2)
+  assert.doesNotMatch(request.app_config.app_overrides.initial_bot_message,/AC service|samosa/i)
+  assert.deepEqual(Object.keys(variables).sort(),['dial_ref','job_scope'])
+  assert.match(scope,/^Negotiate.*polite.*100 samosas.*Pune/)
+  assert.doesNotMatch(scope,/2000|1000|without bargaining/)
+  const args={dial_ref:variables.dial_ref,interaction_id:'fixture',revision:0}
+  const tool=(name,data)=>post('/voice/'+name,{...args,...data},'Bearer '+process.env.VOICE_TOOL_SECRET)
+  async function price(event,amount_inr,firm=false) {
+    const result=await tool('record_quote',{event,amount_inr,firm,slot_ist:'',share_price:false})
+    args.revision=result.revision
+    return result.action
+  }
+  assert.equal(await price('opening',2500),'probe')
+  assert.equal(await price('all_in',2500),'compare')
+  assert.deepEqual(await tool('get_lowest_live_quote',{}),{action:'ask_target',revision:2,amount_inr:1000})
+  assert.equal(await price('all_in',2500,true),'stop')
+  await post('/delete',{},owner)
+})

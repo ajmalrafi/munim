@@ -4,7 +4,7 @@ import * as voice from './sarvam/campaign.js'
 import {receipt,reconcile} from './quotes/receipt.js'
 import http from 'node:http'
 import {readFileSync} from 'node:fs'
-import {randomUUID} from 'node:crypto'
+import {randomUUID,timingSafeEqual} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 import * as sarvam from './sarvam/models.js'
 import {active, todayIST, validateBrief, scope, join, negotiate, eligibility, book, decide, endCall, isBareYes} from './quotes/policy.js'
@@ -14,7 +14,7 @@ const staticAssets = [
   'languages.js','i18n.js',...localeFiles,
   'index.html','app.js','style.css','mic.js',
   'manifest.webmanifest','sw.js',
-  'icon.svg','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png'
+  'icon.svg','microphone.svg','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png'
 ]
 const files = new Map(staticAssets.map(name=>
   ['/'+name, readFileSync(new URL('../public/'+name,import.meta.url))]))
@@ -31,15 +31,39 @@ const vendors = ['Vendor A','Vendor B','Vendor C','Vendor D','Vendor E']
 let lastCampaign=0
 const port = Number(sarvam.setting('PORT') || 4173)
 const host = sarvam.setting('HOST') || (process.env.PORT ? '0.0.0.0' : '127.0.0.1')
-const callbackPort = Number(sarvam.setting('VOICE_CALLBACK_PORT') || 0)
+const render = process.env.RENDER==='true' || Boolean(process.env.RENDER_EXTERNAL_HOSTNAME)
+const renderHost = process.env.RENDER_EXTERNAL_HOSTNAME
+const password = sarvam.setting('MUNIM_ADMIN_PASSWORD') || ''
+const privateDashboard = render || Boolean(password)
+const dialingAllowed = sarvam.setting('VOICE_ENABLE_CALLS')==='true' ||
+  (!render && sarvam.setting('VOICE_ENABLE_CALLS')!=='false')
+const callbackPort = render ? 0 : Number(sarvam.setting('VOICE_CALLBACK_PORT') || 0)
+const callbackOrigin = render ? (renderHost ? 'https://'+renderHost : '') : sarvam.setting('VOICE_CALLBACK_ORIGIN') || ''
+const pendingProbes = new Map()
 const audioTypes = new Set(['audio/wav','audio/webm','audio/ogg','audio/mp4','audio/mpeg'])
 const docTypes = new Set(['application/pdf','image/png','image/jpeg','image/webp'])
 
 function phoneSetup() {
   const {missing,config}=voice.setup()
   if (!hooks.ready()) missing.push('VOICE_TOOL_SECRET (32+ characters)')
+  if (!/^https:\/\/[\w.-]+(?::\d+)?\/?$/.test(callbackOrigin)) missing.push('VOICE_CALLBACK_ORIGIN (HTTPS)')
   if (!sarvam.configured()) missing.push('SARVAM_API_KEY for transcript review')
   return {missing,config}
+}
+
+function dashboardAccess(req,res) {
+  if (!privateDashboard) return true
+  if (password.length<20) {
+    res.writeHead(503,{'Content-Type':'text/plain; charset=utf-8'})
+    res.end('Set MUNIM_ADMIN_PASSWORD to at least 20 characters and restart.')
+    return false
+  }
+  const expected=Buffer.from('Basic '+Buffer.from('munim:'+password).toString('base64'))
+  const supplied=Buffer.from(req.headers.authorization||'')
+  if (supplied.length===expected.length && timingSafeEqual(supplied,expected)) return true
+  res.writeHead(401,{'WWW-Authenticate':'Basic realm="Munim", charset="UTF-8"','Content-Type':'application/json'})
+  res.end(JSON.stringify({error:'Sign in to Munim.'}))
+  return false
 }
 
 function requirePhone() {
@@ -48,7 +72,29 @@ function requirePhone() {
   return config
 }
 
+// A generic "stop" from another process proves nothing about this run's
+// in-memory dial references. Check both routes without sending a credential.
+async function preflight(config,signal) {
+  const result=await voice.check(config,signal)
+  for (const name of ['record_quote','get_lowest_live_quote']) {
+    const path='/voice/'+name
+    const challenge=randomUUID()
+    const proof=randomUUID()
+    pendingProbes.set(challenge,{path,proof})
+    try {
+      const res=await fetch(new URL(path,callbackOrigin),{
+        headers:{'X-Munim-Probe':challenge},redirect:'error',signal:AbortSignal.timeout(6000)
+      })
+      if (!res.ok || (await res.json()).proof!==proof) throw Error()
+    } catch {
+      throw Error('Callback check failed for '+path+'. Verify the public HTTPS address reaches this Munim server.')
+    } finally {pendingProbes.delete(challenge)}
+  }
+  return result
+}
+
 async function start(brief,live,phone,approved,selection,extras={}) {
+  if (phone && !dialingAllowed) throw Error('Outbound calls are disabled on this server.')
   if (phone && (!live || !approved)) throw Error('Confirm consent before placing real calls.')
   const config=phone && voice.select(requirePhone(),selection)
   brief=validateBrief({...brief,anchor:extras.anchor||null,count:phone?config.numbers.length:3})
@@ -65,7 +111,8 @@ async function start(brief,live,phone,approved,selection,extras={}) {
   const run = {
     owner,calls,brief,live,phone,config,
     advisorModel:sarvam.safeAdvisorModel(extras.advisorModel||'gemma4'),
-    voiceId:typeof extras.voiceId==='string'?extras.voiceId.slice(0,120):'',
+    voiceId:typeof extras.voiceId==='string'?extras.voiceId.trim().slice(0,120):'',
+    voiceSpeaker:sarvam.safeSpeaker(extras.voiceSpeaker||'shubh'),
     anchor:brief.anchor||null,
     subtitleLang:typeof extras.subtitleLang==='string'?extras.subtitleLang:'en-IN',
     usedModels,
@@ -79,14 +126,19 @@ async function start(brief,live,phone,approved,selection,extras={}) {
     hooks.register(run)
     lastCampaign=Date.now()
     try {
-      await voice.check(config,run.signal)
+      await preflight(config,run.signal)
     } catch (err) {
       lastCampaign=0
       hooks.unregister(run)
-      throw Error('Campaign check failed before submission. '+err.message)
+      throw Error('Phone check failed before submission. '+err.message)
     }
     try {await voice.launch(run,config)}
-    catch (err) {hooks.unregister(run); throw Error(err.message+' Check campaign delivery before retrying.')}
+    catch (err) {
+      // A timed-out POST can still result in a call. Keep callbacks bound
+      // briefly but never resubmit the same request.
+      setTimeout(()=>hooks.unregister(run),600000).unref()
+      throw Error(err.message+' Check Sarvam call logs before retrying.')
+    }
     run.timer=setInterval(()=>voice.sync(run,config),10000)
     run.timer.unref()
     void voice.sync(run,config)
@@ -146,6 +198,7 @@ function view({run,call}) {
     booking:!call || booking?.id===call.id ? booking : undefined,
     advisorModel:run.advisorModel,
     voiceId:run.voiceId,
+    voiceSpeaker:run.voiceSpeaker||'shubh',
     subtitleLang:run.subtitleLang,
     anchor:call ? undefined : run.anchor,
     advice:call ? undefined : run.advice,
@@ -164,7 +217,7 @@ async function bodyOf(req) {
   const contentType=req.headers['content-type']?.split(';')[0]?.trim().toLowerCase()
   const isDoc = docTypes.has(contentType)
   const isAudio = audioTypes.has(contentType)
-  const limit = isDoc ? 10000000 : isAudio ? 2000000 : 16384
+  const limit = isDoc ? 10000000 : isAudio ? 5000000 : 16384
   let length=0
   const chunks=[]
   for await(const part of req) {
@@ -282,36 +335,48 @@ async function route(req,res) {
     return res.end()
   }
   if (path==='/health' && req.method==='GET') {
-    return send({ok:true,service:'munim',configured:sarvam.configured(),uptimeSec:Math.round(process.uptime())})
+    return send(privateDashboard ? {ok:true,service:'munim'} :
+      {ok:true,service:'munim',configured:sarvam.configured(),uptimeSec:Math.round(process.uptime())})
   }
-  if (files.has(path)) return send(files.get(path),staticMime(path),path==='/sw.js'?{'Cache-Control':'no-cache'}:{})
   if (path==='/voice/record_quote' || path==='/voice/get_lowest_live_quote') {
-    if (req.method!=='POST' || !hooks.authorized(req.headers.authorization)) {
+    const probe=pendingProbes.get(req.headers['x-munim-probe'])
+    if (req.method==='GET' && probe?.path===path) return send({proof:probe.proof})
+    const direct=hooks.authorized(req.headers.authorization)
+    if (req.method!=='POST' || (!direct && !req.headers['x-munim-signature'])) {
       res.writeHead(401)
       return res.end()
     }
     if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase()!=='application/json') throw Error('Expected JSON.')
-    return send(hooks.handleTool(path.slice(7),await bodyOf(req)))
+    const event=await bodyOf(req)
+    if (!direct && !hooks.signedEvent(req.headers,path,event)) {
+      res.writeHead(401)
+      return res.end()
+    }
+    return send(hooks.handleTool(path.slice(7),event))
   }
+  if (!dashboardAccess(req,res)) return
+  if (files.has(path)) return send(files.get(path),staticMime(path),path==='/sw.js'?{'Cache-Control':'no-cache'}:{})
   if (path==='/config') {
     const {missing,config}=phoneSetup()
     return send({
       configured:sarvam.configured(),
       today:todayIST(),
       models:sarvam.TOKEN_FACTORY_MODELS,
+      voices:sarvam.BUILTIN_VOICES,
       phone:{
-        missing,contacts:voice.contacts(config),cooldown:Math.max(0,lastCampaign+600000-Date.now())
+        missing,single:sarvam.setting('VOICE_DIAL_MODE')==='single',dialingAllowed,
+        contacts:voice.contacts(config),cooldown:Math.max(0,lastCampaign+600000-Date.now())
       }
     })
   }
   if (req.method!=='POST' || req.headers['x-munim']!=='browser') throw Error('Invalid request.')
   const data=await bodyOf(req)
   if (path==='/phone/check' || path==='/start' && data.phone===true) {
-    const allowedHost = sarvam.setting('PUBLIC_HOST')
+    const allowedHost = render ? renderHost : sarvam.setting('PUBLIC_HOST')
     const hostOk = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(req.headers.host) || (allowedHost && req.headers.host === allowedHost)
     if (!hostOk || req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin')
-      throw Error('Start phone tests from the local dashboard only.')
-    if (path==='/phone/check') return send(await voice.check(requirePhone()))
+      throw Error('Start phone tests from the configured Munim dashboard.')
+    if (path==='/phone/check') return send(await preflight(requirePhone()))
   }
   if (path==='/transcribe') {
     if (!data.audio) throw Error('Please send a voice clip.')
@@ -337,17 +402,33 @@ async function route(req,res) {
     return send({voices:await sarvam.listClonedVoices()})
   }
   if (path==='/voices/create') {
-    if (!data.audio) throw Error('Record a 10–15 second voice sample first.')
-    const name=url.searchParams.get('name')||'Munim Buyer Voice'
+    if (!data.audio) throw Error('Record or upload a 10–15 second voice sample first.')
+    const name=(url.searchParams.get('name')||'').trim()||'Munim Buyer Voice'
     const lang=url.searchParams.get('lang')||'en-IN'
     return send(await sarvam.createClonedVoice(data.audio,name,lang,data.mimeType))
   }
+  if (path==='/voices/delete') {
+    return send(await sarvam.deleteClonedVoice(data.id))
+  }
+  if (path==='/voices/preview') {
+    const sample=typeof data.text==='string' && data.text.trim()
+      ? data.text.trim().slice(0,300)
+      : 'Namaste ji, main Munim bol raha hoon. Sab milakar best rate kya hoga?'
+    const voiceId=typeof data.voiceId==='string' ? data.voiceId.trim().slice(0,120) : ''
+    if (voiceId && !/^[A-Za-z0-9_-]{1,120}$/.test(voiceId)) throw Error('Invalid voice ID.')
+    const speech=await sarvam.speak(sample, undefined, {
+      voiceId,
+      speaker:sarvam.safeSpeaker(data.speaker||'shubh'),
+      language:data.language||'hi-IN'
+    })
+    return send(speech,'audio/wav')
+  }
   if (path==='/start') {
     return send(await start(data.brief,data.live===true,data.phone===true,data.approved===true,data.contacts,{
-      advisorModel:data.advisorModel,voiceId:data.voiceId,anchor:data.anchor,usedModels:data.usedModels,subtitleLang:data.subtitleLang
+      advisorModel:data.advisorModel,voiceId:data.voiceId,voiceSpeaker:data.voiceSpeaker,anchor:data.anchor,usedModels:data.usedModels,subtitleLang:data.subtitleLang
     }))
   }
-  const session=sessions.get(req.headers.authorization)
+  const session=sessions.get(req.headers['x-munim-session'] || (!privateDashboard && req.headers.authorization))
   if (!session) throw Error('Session expired. Start a new request.')
   const {run,call}=session
   expire(run)
@@ -411,7 +492,7 @@ async function route(req,res) {
   } else if (path==='/speak' && run.live && active.includes(call.stage)) {
     const prompt=call.turns.at(-1)
     if (data.index!==call.turns.length-1) throw Error('Turn changed.')
-    const speech = await sarvam.speak(prompt.text, undefined, { voiceId: run.voiceId, language: data.language || 'hi-IN' })
+    const speech = await sarvam.speak(prompt.text, undefined, { voiceId: run.voiceId, speaker: run.voiceSpeaker || 'shubh', language: data.language || 'hi-IN' })
     run.usedModels.add(run.voiceId ? 'content-studio' : 'bulbul:v3')
     return send(speech,'audio/wav')
   } else if (path==='/decision' && typeof data.accept==='boolean') {

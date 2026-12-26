@@ -4,25 +4,14 @@ services:
     runtime: docker
     plan: free
     healthCheckPath: /health
-    autoDeploy: true
+    region: singapore
+    autoDeployTrigger: 'off'
     envVars:
-      - key: HOST
-        value: 0.0.0.0
-      - key: PORT
-        value: 4173
+      - key: MUNIM_ADMIN_PASSWORD
+        sync: false
       - key: SARVAM_API_KEY
-        sync: false
-      - key: VOICE_ORG
-        sync: false
-      - key: VOICE_WORKSPACE
-        sync: false
-      - key: VOICE_KEY
-        sync: false
-      - key: VOICE_AGENT
-        sync: false
-      - key: VOICE_CAMPAIGN
         sync: false
       - key: VOICE_TOOL_SECRET
         sync: false
-      - key: VOICE_TEST_NUMBERS
-        sync: false
+      - key: VOICE_DIAL_MODE
+        value: single

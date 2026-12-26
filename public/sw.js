@@ -1,4 +1,4 @@
-const CACHE_NAME = 'munim-shell-v3'
+const CACHE_NAME = 'munim-shell-v4'
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -9,6 +9,7 @@ const SHELL_ASSETS = [
   '/i18n.js',
   '/manifest.webmanifest',
   '/icon.svg',
+  '/microphone.svg',
   '/icon-192.png',
   '/icon-512.png',
   '/icon-maskable-512.png',

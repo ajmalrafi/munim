@@ -24,6 +24,7 @@ puppeteer_dev_chrome_profile*/
 *.zip
 *.tar.gz
 demo/
+.vercel/
 
 # OS & editor files
 .DS_Store

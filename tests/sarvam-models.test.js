@@ -150,7 +150,7 @@ test('spoken quantity does not authorize scheduling, pricing or a private ceilin
     assert.equal(body.reasoning_effort,'none')
     assert.ok(body.max_tokens>=2048)
     const schema=body.response_format.json_schema.schema.properties
-    const result={request:'Check the current stock of folding chairs',goal:'availability',locality:'',
+    const result={request:'Check the current stock of folding chairs',goal:'availability',persona:'balanced',locality:'',
       start:'10:00',end:'15:00',date:'2099-10-25',target:0,ceiling:80000,clarification:''}
     const fields=Object.fromEntries(Object.keys(schema).map(k=>[k,result[k]??'50']))
     return Response.json({choices:[{message:{content:JSON.stringify(fields)}}]})
@@ -211,4 +211,40 @@ test('a truncated vendor response gets one conversational retry and cannot confi
     await assert.rejects(sarvam.interpret('All inclusive?','Yes'),/cut the answer short/)
     assert.deepEqual(models,['sarvam-105b','sarvam-105b-conversations'])
   })
+})
+
+test('BUILTIN_VOICES, safeSpeaker, createClonedVoice and deleteClonedVoice work cleanly', async () => {
+  assert.deepEqual(sarvam.BUILTIN_VOICES.map(v => v.id), ['shubh', 'priya'])
+  assert.equal(sarvam.safeSpeaker('priya'), 'priya')
+  assert.equal(sarvam.safeSpeaker('shubh'), 'shubh')
+  assert.equal(sarvam.safeSpeaker('unknown'), 'shubh')
+
+  await withMockFetch(async (url, opts) => {
+    if (url.endsWith('/text-to-speech')) {
+      const p = JSON.parse(opts.body)
+      assert.equal(p.speaker, 'priya')
+      return { body: { audios: [Buffer.from('RIFFpriya').toString('base64')] } }
+    }
+    if (url.endsWith('/voices/create')) {
+      assert.equal(opts.body.get('name'), 'Ajmal Voice')
+      assert.equal(opts.body.get('language'), 'hi-IN')
+      assert.equal(opts.body.get('remove_background_noise'), 'true')
+      return { body: { voice_id: 'svc-abc-123', name: 'Ajmal Voice', language: 'hi-IN' } }
+    }
+    if (url.endsWith('/voices/delete/svc-abc-123')) {
+      assert.equal(opts.method, 'DELETE')
+      return { status: 204, body: null }
+    }
+    throw new Error('Unexpected URL ' + url)
+  }, async () => {
+    const wav = await sarvam.speak('Namaste', undefined, { speaker: 'priya', language: 'hi-IN' })
+    assert.equal(wav.toString('utf8'), 'RIFFpriya')
+    const created = await sarvam.createClonedVoice(Buffer.alloc(1000, 1), 'Ajmal Voice', 'hi-IN', 'audio/wav')
+    assert.equal(created.id, 'svc-abc-123')
+    assert.equal(created.name, 'Ajmal Voice')
+    assert.equal(created.language, 'hi-IN')
+    const deleted = await sarvam.deleteClonedVoice('svc-abc-123')
+    assert.deepEqual(deleted, { ok: true, id: 'svc-abc-123' })
+  })
+  await assert.rejects(sarvam.deleteClonedVoice('../bad'), /Invalid voice ID/)
 })

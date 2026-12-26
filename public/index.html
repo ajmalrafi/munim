@@ -20,6 +20,7 @@
   <a class="brand" href="/"><span class="logo"><i></i><i></i><i></i><i></i><i></i></span>Munim</a>
   <div class="navright">
     <button id="guideButton" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 5 2.2c-1 1-2 1-2 3M12 17h.01"/></svg><span>How it works</span></button>
+    <a id="settingsLink" href="#settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>Settings</span></a>
     <label class="languageChoice">
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
       <select id="pageLanguage" aria-label="Page language"></select>
@@ -49,15 +50,13 @@
     <div class="columns">
       <form id="brief" class="panel" autocomplete="off">
         <div class="row requestHead"><h2><label for="request">Your request</label></h2><small id="count" translate="no" dir="ltr">0 / 600</small></div>
-        <textarea id="request" name="request" dir="auto" maxlength="600" rows="3" placeholder="e.g. Ask wholesalers for a quote on 50 teak chairs, including GST and delivery to Pune." aria-describedby="requestError"></textarea>
-        <small id="requestError" role="alert" hidden>Speak your request or type it first.</small>
-        <div class="voiceStage">
+        <div class="voiceStage" hidden>
           <div id="voiceWaves" class="voiceWaves" aria-hidden="true">
             <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
           </div>
 
           <div class="voiceControls">
-            <button id="dictate" type="button">Speak request</button>
+            <button id="dictate" type="button" aria-pressed="false" aria-describedby="voiceHint">Speak request</button>
             <select id="voiceLang" aria-label="Spoken language">
               <option value="unknown">Auto-detect (All 23 languages)</option>
               <option value="hi-IN">Hindi / Hinglish</option>
@@ -108,6 +107,8 @@
             <span class="svc" data-svc="content-studio">Content Studio</span>
           </div>
         </div>
+        <textarea id="request" name="request" dir="auto" maxlength="600" rows="3" placeholder="e.g. Ask wholesalers for a quote on 50 teak chairs, including GST and delivery to Pune." aria-describedby="requestError"></textarea>
+        <small id="requestError" role="alert" hidden>Speak your request or type it first.</small>
         <fieldset class="goals">
           <legend>Goal</legend>
           <div>
@@ -123,6 +124,15 @@
             <option value="polite">Polite (Soft &amp; respectful)</option>
             <option value="desi_uncle">Desi Uncle (Direct &amp; skeptical)</option>
           </select></label>
+        </div>
+        <div class="voicePref">
+          <label for="voiceOutput">Agent voice
+            <select id="voiceOutput">
+              <option value="builtin:shubh">Male · Shubh (Default)</option>
+              <option value="builtin:priya">Female · Priya</option>
+              <option value="__create__">+ Create a new Voice</option>
+            </select>
+          </label>
         </div>
         <small id="hint"></small>
         <details id="extras">
@@ -179,17 +189,6 @@
               <option value="pa-IN">Punjabi subtitles</option>
               <option value="od-IN">Odia subtitles</option>
             </select>
-          </div>
-          <div class="optBlock">
-            <label for="voiceOutput">Agent voice <small class="inlineHint">(Bulbul v3 or Content Studio Voice Clone)</small></label>
-            <select id="voiceOutput">
-              <option value="">Bulbul v3 · Shubh (Default)</option>
-            </select>
-            <div class="actions">
-              <button type="button" id="loadVoices">Load saved voices</button>
-              <button type="button" id="cloneVoiceBtn">Clone my voice (12s)</button>
-            </div>
-            <small id="cloneStatus"></small>
           </div>
         </details>
 
@@ -522,7 +521,7 @@
               </div>
               <h3 class="reveal r2">Content Studio</h3>
               <p class="reveal r3">Clones a 12-second sample of your voice and hosts it on Sarvam so Munim can speak to vendors in your own voice instead of the default Bulbul speaker.</p>
-              <div class="reveal r4 chapterTry"><strong>Try it in the demo:</strong> Open <em>Sarvam AI power-ups → Agent voice → Clone my voice (12s)</em>.</div>
+              <div class="reveal r4 chapterTry"><strong>Try it in the demo:</strong> Open <em>Settings</em> or choose <em>+ Create a new Voice</em> in the <em>Agent voice</em> dropdown.</div>
             </div>
             <div class="reveal r3 chapterVisual" aria-hidden="true">
               <div class="visFrame">
@@ -567,6 +566,79 @@
         </li>
       </ol>
     </section>
+  </section>
+  <section id="settings" hidden>
+    <div class="settingsHead">
+      <a href="#" id="backHome" class="backLink">← Back to workspace</a>
+      <span class="eyebrow">Settings · Sarvam Content Studio</span>
+      <h1>Voice Studio</h1>
+      <p>Clone your own voice with Sarvam Content Studio and choose which voice Munim speaks with in vendor rooms.</p>
+    </div>
+    <p id="settingsSetupHint" class="anchorBanner" hidden>Add <code>SARVAM_API_KEY</code> to <code>.env</code> and restart Munim to clone, preview, and manage voices with Sarvam Content Studio.</p>
+    <div class="columns settingsGrid">
+      <form id="cloneForm" class="panel" autocomplete="off">
+        <h2>Create a new cloned voice</h2>
+        <p>Record a clean 10–15 second clip or upload an audio file in a quiet room. Munim removes background noise automatically before cloning.</p>
+        <label for="cloneName">Voice name
+          <input id="cloneName" name="name" maxlength="60" placeholder="e.g. My Voice" required>
+        </label>
+        <label for="cloneLang">Sample language
+          <select id="cloneLang">
+            <option value="en-IN">English (India)</option>
+            <option value="hi-IN" selected>Hindi / Hinglish</option>
+            <option value="ta-IN">Tamil</option>
+            <option value="te-IN">Telugu</option>
+            <option value="kn-IN">Kannada</option>
+            <option value="ml-IN">Malayalam</option>
+            <option value="mr-IN">Marathi</option>
+            <option value="bn-IN">Bengali</option>
+            <option value="gu-IN">Gujarati</option>
+            <option value="pa-IN">Punjabi</option>
+            <option value="od-IN">Odia</option>
+          </select>
+        </label>
+        <div class="sampleScript">
+          <small>Sample script (read naturally for 10–15s)</small>
+          <p>“Namaste ji, main customer ki taraf se call kar raha hoon. Mujhe best all-inclusive rate chahiye, jisme GST, packing aur delivery sab shaamil ho. Kya aap final price bata sakte hain?”</p>
+        </div>
+        <div id="settingsWaves" class="voiceWaves compact" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+        <div class="actions">
+          <button type="button" id="cloneRecordBtn">Record sample (12s)</button>
+          <button type="button" id="chooseCloneFile">Upload audio file</button>
+          <input hidden type="file" id="cloneFile" accept="audio/wav,audio/mpeg,audio/mp4,audio/ogg,audio/webm,.wav,.mp3,.m4a,.ogg,.webm">
+        </div>
+        <small id="cloneClipInfo">No audio sample selected yet. Accepts WAV, MP3, M4A, OGG, or WebM (up to 5 MB).</small>
+        <audio id="cloneSampleAudio" class="samplePlayer" controls hidden></audio>
+        <div class="actions cloneSubmitRow">
+          <button type="submit" id="cloneSubmitBtn" class="primary" disabled>Clone voice</button>
+          <button type="button" id="cloneClearBtn" hidden>Discard sample</button>
+        </div>
+        <p id="cloneStatus" role="status" aria-live="polite"></p>
+        <div id="cloneDoneBar" class="actions" hidden>
+          <a href="#" class="button primary" id="useClonedBtn">Use on main page →</a>
+        </div>
+      </form>
+      <section class="panel voicesPanel">
+        <div class="row">
+          <h2>Your voices</h2>
+          <button type="button" id="refreshVoices">Refresh</button>
+        </div>
+        <label for="previewText">Preview phrase
+          <input id="previewText" maxlength="300" value="Namaste ji, main Munim bol raha hoon. Sab milakar best rate kya hoga?">
+        </label>
+        <div class="voiceGroup">
+          <small class="groupLabel">Built-in voices · Bulbul v3</small>
+          <div id="builtinVoicesList" class="voiceList"></div>
+        </div>
+        <div class="voiceGroup">
+          <small class="groupLabel">Cloned voices · Sarvam Content Studio</small>
+          <div id="clonedVoicesList" class="voiceList"></div>
+          <small id="voicesListStatus" role="status"></small>
+        </div>
+      </section>
+    </div>
   </section>
   <section id="room"></section>
   <footer>Munim &nbsp; / &nbsp; <span>Powered by Sarvam AI</span></footer>

@@ -74,7 +74,8 @@ a{color:inherit;text-decoration:none}
   font-size:16px;
   box-shadow:0 6px 18px #07675229;
 }
-#dictate:before{content:"";width:15px;height:18px;background:currentColor;clip-path:polygon(0 34%,13% 34%,13% 66%,0 66%,0 34%,29% 34%,29% 14%,42% 14%,42% 86%,29% 86%,29% 34%,59% 34%,59% 0,72% 0,72% 100%,59% 100%,59% 34%,87% 34%,87% 25%,100% 25%,100% 75%,87% 75%,87% 34%)}
+#dictate:before{content:"";width:32px;height:32px;flex:none;background:currentColor;mask:url("/microphone.svg") center/contain no-repeat}
+#dictate.recording:before{mask:none;width:22px;height:22px;border-radius:5px}
 #dictate.recording{background:#ad372c;box-shadow:0 0 0 6px #ad372c26}
 #voiceLang{width:auto;min-width:210px;height:46px;padding:6px 12px;font-size:14px;margin:0;border-radius:999px}
 #voiceHint{font-size:13px;max-width:540px;margin:4px 0 0}
@@ -764,9 +765,11 @@ header nav{min-height:70px}
 #status.off{background:#fff1d7;color:#89500c}
 .languageChoice{background:white;border-color:var(--line)}
 #pageLanguage{height:38px}
-#guideButton,.goals label,#extras summary,#sarvamOpts summary{display:flex;align-items:center;gap:9px}
-#guideButton{border:none;padding:8px 0;color:var(--ink)}
-#guideButton svg,.goals svg,#brief summary svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;width:20px;height:20px;flex:none}
+#guideButton,#settingsLink,.goals label,#extras summary,#sarvamOpts summary{display:flex;align-items:center;gap:9px}
+#guideButton,#settingsLink{border:none;padding:8px 0;color:var(--ink);font:600 14px/1.4 "Segoe UI",sans-serif;white-space:nowrap}
+#settingsLink:hover{color:var(--green)}
+#settingsLink[aria-current="page"]{color:var(--green)}
+#guideButton svg,#settingsLink svg,.goals svg,#brief summary svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;width:20px;height:20px;flex:none}
 #guide{width:min(440px,92%);border:0;border-radius:20px;padding:26px;color:var(--ink);box-shadow:0 18px 65px #09292330}
 #guide::backdrop{background:#0b302d75}
 #guide form{float:inline-end}
@@ -791,9 +794,10 @@ header nav{min-height:70px}
 #brief textarea[aria-invalid=true]{outline:2px solid #b04431}
 .appViewport .voiceStage{padding:0;background:none;border:0;margin:11px 0 0;align-items:start;text-align:start}
 .voiceControls{margin:0;width:100%;justify-content:start;gap:8px}
-#dictate{box-shadow:none;background:var(--mint);color:var(--green);padding:10px 15px;border-radius:10px;font-size:14px;min-height:44px}
+#brief #dictate{flex:1 0 100%;width:100%;min-height:88px;gap:14px;background:var(--green);color:white;border:0;border-radius:18px;font-size:21px;padding:18px;box-shadow:0 4px 12px #07675222}
+#brief #dictate.recording{background:#ac3629}
 #dictate.recording{color:white;background:#ac3629}
-#voiceLang{border-radius:10px;height:44px;min-width:0;max-width:100%}
+#voiceLang{border-radius:10px;height:44px;min-width:0;max-width:100%;width:100%}
 .appViewport .voiceWaves{display:none;max-width:100%}
 .appViewport .voiceWaves.listening{display:flex;height:42px;margin:auto}
 #voiceHint{margin-top:6px}
@@ -809,7 +813,37 @@ header nav{min-height:70px}
 .preferences{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px}
 .preferences label{margin:18px 0 3px;min-width:0}
 .preferences label:first-child:has(+[hidden]){grid-column:1/-1}
-.preferences select{font-size:14px;text-overflow:ellipsis}
+.preferences select,.voicePref select{font-size:14px;text-overflow:ellipsis}
+.voicePref label{font-size:14px;font-weight:600;margin:14px 0 3px;min-width:0}
+.settingsHead{padding:26px 0 18px}
+.backLink{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;color:var(--green);margin-bottom:14px}
+.backLink:hover{text-decoration:underline}
+.settingsHead h1{font-size:clamp(34px,4vw,48px);line-height:1.12;letter-spacing:-1.8px;margin:6px 0}
+.settingsHead p{font-size:15px;max-width:640px;margin:6px 0 0}
+.settingsGrid{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);align-items:start;gap:22px;margin-bottom:24px}
+.sampleScript{background:#eef6f1;border:1px solid #cce3d8;border-radius:12px;padding:12px 14px;margin:14px 0 8px}
+.sampleScript small{font-weight:700;color:var(--green);text-transform:uppercase;font-size:11px;letter-spacing:.7px}
+.sampleScript p{margin:5px 0 0;font-size:13.5px;color:var(--ink);line-height:1.55}
+#settingsWaves{display:none}
+#settingsWaves.listening{display:flex;height:48px;margin:8px 0 10px}
+#cloneClipInfo{margin-top:10px;overflow-wrap:anywhere}
+.samplePlayer{width:100%;margin-top:10px;height:40px}
+.cloneSubmitRow{margin-top:14px}
+#cloneStatus{font-size:13.5px;font-weight:600;color:var(--green);margin:10px 0 0;overflow-wrap:anywhere}
+#cloneStatus.err{color:#9f341d}
+#cloneRecordBtn.recording{background:#ac3629;color:white;border-color:#ac3629}
+.voiceGroup{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.groupLabel{font-weight:700;color:var(--muted);text-transform:uppercase;font-size:11px;letter-spacing:.8px;margin-bottom:8px}
+.voiceList{display:flex;flex-direction:column;gap:8px}
+.voiceRow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:#fbfdfb}
+.voiceRow.selected{background:#e3f6ed;border-color:#008266}
+.voiceRowMeta{min-width:0;flex:1 1 140px}
+.voiceRowMeta strong{display:block;font-size:14px;overflow-wrap:anywhere}
+.voiceRowMeta small{font-size:12px}
+.voiceRowActions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.voiceRowActions button{padding:6px 11px;font-size:12.5px}
+.voiceRowActions .dangerBtn{color:#9e382d;border-color:#ebd0cb}
+#voicesListStatus{margin-top:8px;overflow-wrap:anywhere}
 #hint{margin:4px 0 17px;font-size:13px}
 #extras,#sarvamOpts{padding:0;margin:0}
 #sarvamOpts{border-top:0}
@@ -863,14 +897,14 @@ header nav{min-height:70px}
   .market{margin-inline:-18px}
 }
 @media(max-width:760px){
-  .appViewport .columns{grid-template-columns:minmax(0,1fr)}
+  .appViewport .columns,.settingsGrid{grid-template-columns:minmax(0,1fr)}
   header nav{min-height:60px}
   .brand{font-size:25px;gap:7px}
   .logo{height:31px;width:31px;border-radius:10px}
   .navright{display:flex;gap:9px}
-  #guideButton span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-  #guideButton{min-height:44px;padding:6px}
-  #guideButton svg{width:23px;height:23px}
+  #guideButton span,#settingsLink span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  #guideButton,#settingsLink{min-height:44px;padding:6px}
+  #guideButton svg,#settingsLink svg{width:23px;height:23px}
   #status{font-size:12px}
   .welcome p{font-size:15px}
   .preferences{gap:0}

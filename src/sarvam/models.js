@@ -100,6 +100,7 @@ async function request(path, body, signal, method='POST', timeoutMs=30000) {
     } catch {}
     throw new Error(`Sarvam ${path} (${response.status}). ${hint[response.status] || 'Please retry.'}${detail}`)
   }
+  if (response.status === 204 || method === 'DELETE') return null
   try { return await response.json() }
   catch { throw Error('Incomplete response from Sarvam ('+path+'). Please retry.') }
 }
@@ -176,6 +177,15 @@ export async function transcribeRequest(audio, language='unknown', mimeType='aud
   }
 }
 
+export const BUILTIN_VOICES = [
+  { id: 'shubh', label: 'Male · Shubh (Default)', gender: 'male' },
+  { id: 'priya', label: 'Female · Priya', gender: 'female' }
+]
+const allowedSpeakers = new Set(BUILTIN_VOICES.map(v => v.id))
+export function safeSpeaker(speaker) {
+  return allowedSpeakers.has(speaker) ? speaker : 'shubh'
+}
+
 // 3. Bulbul v3 + Content Studio Instant Voice Cloning — Text-to-Speech
 export async function speak(text, signal, options={}) {
   const { language='hi-IN', speaker='shubh', voiceId='' } = options
@@ -184,14 +194,14 @@ export async function speak(text, signal, options={}) {
     return speakCloned(text, voiceId, ttsLang, signal)
   }
   const result = await request('text-to-speech', {
-    model:'bulbul:v3', speaker, language_code:ttsLang,
+    model:'bulbul:v3', speaker:safeSpeaker(speaker), language_code:ttsLang,
     text, output_audio_codec:'wav', speech_sample_rate: 24000
   }, signal)
   if (!result.audios?.[0]) throw new Error('No speech returned. Retry playback.')
   return Buffer.from(result.audios[0], 'base64')
 }
 
-// 4. Content Studio — Instant Voice Cloning (POST /voices/create, GET /voices, POST /voices/clone)
+// 4. Content Studio — Instant Voice Cloning (POST /voices/create, GET /voices, POST /voices/clone, DELETE /voices/delete/:id)
 export async function listClonedVoices(signal) {
   const result = await request('voices', undefined, signal, 'GET')
   const list = Array.isArray(result) ? result : (result.voices || result.items || result.data || [])
@@ -203,15 +213,25 @@ export async function listClonedVoices(signal) {
 }
 
 export async function createClonedVoice(audio, name='Munim Buyer Voice', language='en-IN', mimeType='audio/wav', signal) {
+  const cleanName = String(name || '').trim().slice(0, 60)
+  if (!cleanName) throw new Error('Enter a name for your voice.')
   const type = extByType[mimeType] ? mimeType : 'audio/wav'
   const data = new FormData()
   data.set('file', new Blob([audio], {type}), `reference.${extByType[type]}`)
-  data.set('name', String(name || 'Munim Voice').slice(0, 60))
+  data.set('name', cleanName)
   data.set('language', bulbulLanguages.has(language) ? language : 'en-IN')
+  data.set('remove_background_noise', 'true')
   const result = await request('voices/create', data, signal, 'POST', 45000)
   const id = result.voice_id || result.id
   if (!id) throw new Error('Voice cloning did not return a voice ID.')
-  return { id, name: result.name || name, referenceText: result.reference_text || '' }
+  return { id, name: result.name || cleanName, language: result.language || (bulbulLanguages.has(language) ? language : 'en-IN'), referenceText: result.reference_text || '' }
+}
+
+export async function deleteClonedVoice(voiceId, signal) {
+  const cleanId = String(voiceId || '').trim()
+  if (!/^[A-Za-z0-9_-]{1,120}$/.test(cleanId)) throw new Error('Invalid voice ID.')
+  await request(`voices/delete/${encodeURIComponent(cleanId)}`, undefined, signal, 'DELETE', 20000)
+  return { ok: true, id: cleanId }
 }
 
 export async function speakCloned(text, voiceId, language='hi-IN', signal) {
@@ -495,6 +515,7 @@ const integer = {type:'integer'}
 const string = {type:'string'}
 const boolean={type:'boolean'}
 const fields={request:string,goal:{type:'string',enum:['availability','quote','bargain']},
+  persona:{type:'string',enum:['balanced','polite','desi_uncle']},
   locality:string,date:string,start:string,end:string,target:integer,ceiling:integer,clarification:string}
 
 export async function dictate(audio, today, language='unknown', mimeType='audio/wav') {
@@ -502,14 +523,16 @@ export async function dictate(audio, today, language='unknown', mimeType='audio/
   return {text, language: detected, engine, fields: await brief(text, today)}
 }
 
-function supportedGoal(text, predicted) {
+function supportedGoal(text, predicted, range) {
   const stockOnly=/\b(?:stock only|availability only|only check (?:stock|availability)|don.t ask (?:for )?(?:the )?price|no pric(?:e|ing))\b|(?:दाम|कीमत|रेट|भाव|प्राइस|price|rate)\s*(?:मत|नहीं)\s*(?:पूछ|चाहिए)|(?:daam|price|rate) mat (?:puch|pooch)/i
   const negotiate=/\b(?:negotiat\w*|bargain\w*|haggle|talk (?:them|him|her) down|get (?:me )?a (?:better|lower) (?:rate|price)|kam kar\w*|mol bhaav)\b|मोल\s*भाव|भाव\s*ताव|बार्गेन|नेगोशिएट|कम\s*(?:करा|करवा|कर दो|करना)|सस्ता कर/i
   const fixed=/\b(?:no|don.t|do not|without) (?:any )?(?:negotiat\w*|bargain\w*|haggl\w*)\b|(?:मोलभाव|बार्गेन|कम)\s*(?:मत|नहीं)/i
   // Quantity words like "kitna", "कितनी" and "how much stock" alone carry no pricing intent.
   if (stockOnly.test(text)) return 'availability'
   if (fixed.test(text)) return 'quote'
+  if (/\b(?:quote only|only (?:a )?quote|just (?:a )?quote)\b/i.test(text)) return 'quote'
   if (negotiate.test(text)) return 'bargain'
+  if (range?.low && predicted!=='availability' && /\b(?:desired range|target range|ceiling|highest you can go)\b/i.test(text)) return 'bargain'
   if (/\b(?:quot(?:e|es|ation|ations)|pricing|price|rates?|cost|estimate|kitna\s+(?:paisa|padega|lagega|rupay|rupees)|daam|bhav|bhaav|how much(?!\s+(?:stock|inventory|material|quantity|time|lead time|capacity|space)\b))\b|कीमत|मूल्य|दाम|कितन[ाेी]\s*(?:रुप|पैस|पड़े|लगे|चार्ज|महँग|कीमत|दाम)|रेट|कोटेशन|भाव/i.test(text))
     return predicted==='bargain' && !/\bquot(?:e|ation)s?\b|कोटेशन/i.test(text) ? 'bargain' : 'quote'
   return predicted
@@ -534,12 +557,31 @@ export function hasSpokenEvidence(source, phrase) {
   return tokens.length > 0 && tokens.every(t => normSource.includes(t))
 }
 
+// Only override the model for a clearly labelled whole-order buyer range.
+// Product counts, supplier prices and per-piece rates are not budgets.
+function buyerBudget(text) {
+  const words=text.toLowerCase().replace(/(\d),(?=\d)/g,'$1').replace(/₹|\binr\b|\brs\b\.?/g,' ')
+  const range=words.match(/(?:\b(?:my budget|budget|desired range|target range|price range|negotiate between|bargain between)\b|बजट|बजेट|की रेंज)\s*(?:is|of|है|:)?\s*(?:from|between)?\s*(\d{1,9})\s*(?:to|and|से|[-–—])\s*(\d{1,9})(?!\d|\.\d|\s*(?:k\b|thousand|lakh|हजार|हज़ार))/u)
+  if (/per (?:piece|unit|item)|each|प्रति|फी पीस/i.test(words)) return null
+  const cap=words.match(/(?:\b(?:hard (?:cap|limit)|ceiling|maximum|highest (?:you|we|i) can go|do not exceed)\b|अधिकतम)\s*(?:is|of|है|:)?\s*(\d{1,9})(?!\d|\.\d|\s*(?:k\b|thousand|lakh|हजार|हज़ार))/u)
+  // Avoid treating "maximum 100 samosas" as permission to spend ₹100.
+  const tail=cap ? words.slice(cap.index+cap[0].length).trimStart() : ''
+  const moneyContext=!/^(?:maximum|अधिकतम|do not exceed)/u.test(cap?.[0]||'') || !tail || /^[.,!?।]|^(?:rupees?\b|रुप|total\b|including\b|all.in\b)/u.test(tail)
+  const limit=moneyContext ? Number(cap?.[1]) : 0
+  const low=Number(range?.[1]), high=Number(range?.[2])
+  if (!low || low>high || high>100000000)
+    return limit>0 && limit<=100000000 ? {high:limit} : null
+  return {low,high:limit>0 ? Math.min(limit,high) : high}
+}
+
 export async function brief(text,today) {
   const result=await extract(`You turn a buyer's spoken request into an enquiry for suppliers. Read English, Hindi, Hinglish and other Indian languages in their native script or transliteration. Today in India: ${today}.
     Decide the purpose from the speaker's verbs, not the merchandise:
     "Ask wholesalers for quotations for fifty chairs" => quote. "क्या दुकान में ये मॉडल है? दाम मत पूछना" => availability.
     "थोड़ा रेट कम करवा दो" => bargain. "Find suppliers and check their price and stock" => quote.
     Obtain a price or supplier quotation = quote, even if sourcing or availability is also mentioned. Check stock, capability or sourcing alone = availability. Bargain only for explicit negotiation.
+    If bargaining is requested with a whole-order desired range, the lower end is the target and the upper end is the private ceiling. A separately stated hard maximum must never be exceeded. Quote-only and stock-only instructions take precedence over a budget.
+    Set persona to polite for a gentle approach, desi_uncle for a direct skeptical approach, otherwise balanced.
     Write request in simple English for the vendor. Keep original item, exact count, specifications, brands, terms, MOQ, delivery and requested inclusions. No AC or service defaults.
     Never include private budget, buyer target, ceiling, strategy, private address or contacts in request or locality.
     locality is stated city/area only. Copy the exact words about timing from the input into timingEvidence when explicitly supplied. Otherwise timingEvidence,date,start,end MUST all be "". No default date or business hours. ISO date and two IST HH:MM times only for an explicit window. Keep vague preferences in the request.
@@ -549,7 +591,8 @@ export async function brief(text,today) {
   const {timingEvidence,priceEvidence,...b}=result
   b.request=b.request.trim()
   if (!b.request || b.request.length>600) throw Error('Check the wording in your transcript and try again.')
-  b.goal=supportedGoal(text,b.goal)
+  const range=buyerBudget(text)
+  b.goal=supportedGoal(text,b.goal,range)
   // A product count or code is insufficient evidence for scheduling.
   if (!hasSpokenEvidence(text,timingEvidence) || /^\s*\p{N}+\s*$/u.test(timingEvidence))
     b.date=b.start=b.end=''
@@ -560,6 +603,10 @@ export async function brief(text,today) {
     b.start=b.end=''
   }
   if (!hasSpokenEvidence(text,priceEvidence) || /^\s*\p{N}+\s*$/u.test(priceEvidence) || b.goal==='availability') b.ceiling=b.target=0
+  if (range && b.goal!=='availability') {
+    b.ceiling=b.ceiling>0 ? Math.min(b.ceiling,range.high) : range.high
+    if (b.goal==='bargain' && range.low) b.target=Math.min(range.low,b.ceiling)
+  }
   if (b.goal!=='bargain') b.target=0
   return b
 }

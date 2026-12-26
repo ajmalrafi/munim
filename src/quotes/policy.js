@@ -76,7 +76,8 @@ function legacyBrief(input) {
 export function agentScope(b) {
   const goals={availability:'Check availability only. Do not ask for a price.',quote:'Collect a quote without bargaining.',bargain:'Negotiate a nonbinding quote.'}
   const anchorNote = b.anchor?.total ? ` Past invoice benchmark: ${money(b.anchor.total)} all-inclusive.` : ''
-  return goals[b.goal||'bargain']+' '+scope(b)+anchorNote
+  const tone=b.goal==='bargain' ? ' Tone: '+(PERSONAS.has(b.persona)?b.persona:'balanced')+'.' : ''
+  return goals[b.goal||'bargain']+tone+' '+scope(b)+anchorNote
 }
 
 export function scope(b) {

@@ -1,6 +1,6 @@
 import {deadline,maxPrice} from '../quotes/policy.js'
 // Single-process demo. Only a validated, server-bound dial reference selects a job.
-import {timingSafeEqual} from 'node:crypto'
+import {createHmac,timingSafeEqual} from 'node:crypto'
 import {setting} from './models.js'
 
 const attempts=new Map()
@@ -26,6 +26,14 @@ export function authorized(header) {
   const expected=Buffer.from('Bearer '+secret)
   const supplied=Buffer.from(header)
   return expected.length===supplied.length && timingSafeEqual(expected,supplied)
+}
+
+export function signedEvent(headers,path,body) {
+  const time=headers['x-munim-time'], signature=headers['x-munim-signature']
+  if (!ready() || !/^\d{13}$/.test(time) || Math.abs(Date.now()-Number(time))>30000 ||
+      !/^[a-f0-9]{64}$/.test(signature)) return false
+  const expected=createHmac('sha256',activeSecret()).update([time,path,JSON.stringify(body)].join('\n')).digest()
+  return timingSafeEqual(expected,Buffer.from(signature,'hex'))
 }
 
 const stop={action:'stop',revision:0,amount_inr:0}

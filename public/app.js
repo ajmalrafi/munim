@@ -16,6 +16,13 @@ function roomToken() {
   return /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(hash) ? hash.toLowerCase() : ''
 }
 const token = roomToken()
+const VOICE_PREF_KEY = 'munim.selectedVoice'
+const DEFAULT_VOICE = 'builtin:shubh'
+const CREATE_VOICE_VALUE = '__create__'
+const DEFAULT_BUILTIN_VOICES = [
+  { id: 'shubh', label: 'Male · Shubh (Default)', gender: 'male' },
+  { id: 'priya', label: 'Female · Priya', gender: 'female' }
+]
 const STACK_SERVICES = [
   ['dictate','Dictate'],
   ['saaras:v4','Saaras v4'],
@@ -30,7 +37,196 @@ const STACK_SERVICES = [
 ]
 let state, signature, recording, player, autoSpeak=false, working=false, micBusy=false, lastSpokenTurn=-1
 let setupUsedModels=new Set(), billAnchor=null
+let appConfigured=false, builtinVoices=DEFAULT_BUILTIN_VOICES, savedVoices=[], voicesLoaded=false
+let selectedVoice=loadSelectedVoice(), cloneClip=null, cloneClipUrl=''
 const audioCache=new Map()
+
+function isSettingsPage() {
+  return !token && location.hash === '#settings'
+}
+
+function validVoiceValue(val) {
+  return val === 'builtin:shubh' || val === 'builtin:priya' || (typeof val === 'string' && /^cloned:[A-Za-z0-9_-]{1,120}$/.test(val))
+}
+
+function loadSelectedVoice() {
+  try {
+    const saved = localStorage.getItem(VOICE_PREF_KEY)
+    if (validVoiceValue(saved)) return saved
+  } catch {}
+  return DEFAULT_VOICE
+}
+
+function saveSelectedVoice(val) {
+  selectedVoice = validVoiceValue(val) ? val : DEFAULT_VOICE
+  try { localStorage.setItem(VOICE_PREF_KEY, selectedVoice) } catch {}
+  renderVoiceDropdown()
+  renderSettingsVoices()
+}
+
+function voicePayload() {
+  if (selectedVoice.startsWith('cloned:')) {
+    return { voiceId: selectedVoice.slice(7), voiceSpeaker: 'shubh' }
+  }
+  return { voiceId: '', voiceSpeaker: selectedVoice === 'builtin:priya' ? 'priya' : 'shubh' }
+}
+
+function renderVoiceDropdown() {
+  const sel = $('#voiceOutput')
+  if (!sel) return
+  const opts = [
+    ...builtinVoices.map(v => ({ value: 'builtin:' + v.id, label: v.label })),
+    ...savedVoices.map(v => ({ value: 'cloned:' + v.id, label: `Cloned · ${v.name}${v.language ? ' (' + v.language + ')' : ''}` })),
+    { value: CREATE_VOICE_VALUE, label: '+ Create a new Voice' }
+  ]
+  sel.innerHTML = opts.map(o => `<option value="${escape(o.value)}">${escape(o.label)}</option>`).join('')
+  if (!opts.some(o => o.value === selectedVoice && o.value !== CREATE_VOICE_VALUE)) {
+    selectedVoice = DEFAULT_VOICE
+    try { localStorage.setItem(VOICE_PREF_KEY, selectedVoice) } catch {}
+  }
+  sel.value = selectedVoice
+}
+
+function renderSettingsVoices() {
+  const builtinEl = $('#builtinVoicesList')
+  const clonedEl = $('#clonedVoicesList')
+  if (!builtinEl || !clonedEl) return
+  builtinEl.innerHTML = builtinVoices.map(v => {
+    const val = 'builtin:' + v.id
+    const active = selectedVoice === val
+    return `<div class="voiceRow ${active ? 'selected' : ''}">
+      <div class="voiceRowMeta"><strong>${escape(v.label)}</strong><small>Bulbul v3 · ${v.gender === 'female' ? 'Female' : 'Male'}</small></div>
+      <div class="voiceRowActions">
+        <button type="button" data-voice-action="preview" data-voice-val="${escape(val)}" ${appConfigured ? '' : 'disabled'}>Preview</button>
+        <button type="button" class="${active ? 'primary' : ''}" data-voice-action="select" data-voice-val="${escape(val)}">${active ? 'Selected' : 'Select'}</button>
+      </div>
+    </div>`
+  }).join('')
+  if (!savedVoices.length) {
+    clonedEl.innerHTML = `<small>${appConfigured ? (voicesLoaded ? 'No cloned voices yet. Record or upload a 10–15 second sample on the left.' : 'Load your saved Sarvam Content Studio voices with Refresh.') : 'Connect SARVAM_API_KEY to load your cloned voices.'}</small>`
+    return
+  }
+  clonedEl.innerHTML = savedVoices.map(v => {
+    const val = 'cloned:' + v.id
+    const active = selectedVoice === val
+    return `<div class="voiceRow ${active ? 'selected' : ''}">
+      <div class="voiceRowMeta"><strong><bdi data-user-text>${escape(v.name)}</bdi></strong><small>Content Studio${v.language ? ' · ' + escape(v.language) : ''}</small></div>
+      <div class="voiceRowActions">
+        <button type="button" data-voice-action="preview" data-voice-val="${escape(val)}" ${appConfigured ? '' : 'disabled'}>Preview</button>
+        <button type="button" class="${active ? 'primary' : ''}" data-voice-action="select" data-voice-val="${escape(val)}">${active ? 'Selected' : 'Select'}</button>
+        <button type="button" class="dangerBtn" data-voice-action="delete" data-voice-id="${escape(v.id)}" data-voice-name="${escape(v.name)}" ${appConfigured ? '' : 'disabled'}>Delete</button>
+      </div>
+    </div>`
+  }).join('')
+}
+
+function setCloneStatus(message, isError=false) {
+  const el = $('#cloneStatus')
+  if (!el) return
+  el.textContent = message
+  el.classList.toggle('err', isError)
+}
+
+function clearCloneSample() {
+  if (cloneClipUrl) {
+    URL.revokeObjectURL(cloneClipUrl)
+    cloneClipUrl = ''
+  }
+  cloneClip = null
+  const fileEl = $('#cloneFile')
+  if (fileEl) fileEl.value = ''
+  const audioEl = $('#cloneSampleAudio')
+  if (audioEl) {
+    audioEl.pause()
+    audioEl.removeAttribute('src')
+    audioEl.hidden = true
+  }
+  const clearBtn = $('#cloneClearBtn')
+  if (clearBtn) clearBtn.hidden = true
+  const submitBtn = $('#cloneSubmitBtn')
+  if (submitBtn) submitBtn.disabled = true
+  const infoEl = $('#cloneClipInfo')
+  if (infoEl) infoEl.textContent = 'No audio sample selected yet. Accepts WAV, MP3, M4A, OGG, or WebM (up to 5 MB).'
+}
+
+function setCloneSample(blob, label) {
+  if (cloneClipUrl) URL.revokeObjectURL(cloneClipUrl)
+  cloneClip = blob
+  cloneClipUrl = URL.createObjectURL(blob)
+  const audioEl = $('#cloneSampleAudio')
+  if (audioEl) {
+    audioEl.src = cloneClipUrl
+    audioEl.hidden = false
+  }
+  if ($('#cloneClearBtn')) $('#cloneClearBtn').hidden = false
+  if ($('#cloneSubmitBtn')) $('#cloneSubmitBtn').disabled = !appConfigured
+  if ($('#cloneClipInfo')) $('#cloneClipInfo').textContent = label
+  if ($('#cloneDoneBar')) $('#cloneDoneBar').hidden = true
+  setCloneStatus('')
+}
+
+function normalizeAudioMime(file) {
+  const raw = (file.type || '').split(';')[0].trim().toLowerCase()
+  const map = {
+    'audio/wav': 'audio/wav',
+    'audio/wave': 'audio/wav',
+    'audio/x-wav': 'audio/wav',
+    'audio/mpeg': 'audio/mpeg',
+    'audio/mp3': 'audio/mpeg',
+    'audio/mp4': 'audio/mp4',
+    'audio/x-m4a': 'audio/mp4',
+    'audio/m4a': 'audio/mp4',
+    'audio/ogg': 'audio/ogg',
+    'audio/webm': 'audio/webm'
+  }
+  if (map[raw]) return map[raw]
+  const ext = (file.name || '').split('.').pop()?.toLowerCase()
+  return { wav: 'audio/wav', mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', ogg: 'audio/ogg', webm: 'audio/webm' }[ext] || ''
+}
+
+async function loadSavedVoices({ silent = false } = {}) {
+  if (!appConfigured) return
+  const statusEl = $('#voicesListStatus')
+  if (statusEl && !silent) statusEl.textContent = 'Loading Content Studio voices…'
+  try {
+    const { voices = [] } = await api('voices/list')
+    savedVoices = Array.isArray(voices) ? voices : []
+    voicesLoaded = true
+    if (selectedVoice.startsWith('cloned:') && !savedVoices.some(v => 'cloned:' + v.id === selectedVoice)) {
+      selectedVoice = DEFAULT_VOICE
+      try { localStorage.setItem(VOICE_PREF_KEY, selectedVoice) } catch {}
+    }
+    renderVoiceDropdown()
+    renderSettingsVoices()
+    if (statusEl) statusEl.textContent = savedVoices.length ? `Loaded ${savedVoices.length} Content Studio voice(s).` : ''
+  } catch (err) {
+    if (statusEl && !silent) statusEl.textContent = err.message
+    if (!silent) throw err
+  }
+}
+
+function applyRoute() {
+  if (token) return
+  const settingsOpen = isSettingsPage()
+  if (recording) recording()
+  silence()
+  $('#setup').hidden = settingsOpen
+  $('#settings').hidden = !settingsOpen
+  $('#settingsLink')?.toggleAttribute('aria-current', settingsOpen)
+  if (settingsOpen) {
+    $('#settingsLink')?.setAttribute('aria-current', 'page')
+    notice()
+    renderSettingsVoices()
+    window.scrollTo({ top: 0, behavior: 'instant' })
+    if (appConfigured && !voicesLoaded) loadSavedVoices({ silent: true })
+  } else {
+    $('#settingsLink')?.removeAttribute('aria-current')
+    renderVoiceDropdown()
+    if (/^#(sarvamJourney|svc-\d\d)$/.test(location.hash)) {
+      document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'instant' })
+    }
+  }
+}
 
 function notice(message='') {
   $('#error').textContent=message
@@ -83,7 +279,7 @@ async function api(path,body={},clip=false) {
   const blob=body instanceof Blob
   const res=await fetch('/'+path,{
     method:'POST',
-    headers:{'X-Munim':'browser',Authorization:token,'Content-Type':blob?(body.type||'audio/wav'):'application/json'},
+    headers:{'X-Munim':'browser','X-Munim-Session':token||'','Content-Type':blob?(body.type||'audio/wav'):'application/json'},
     body:blob ? body : JSON.stringify(body)
   })
   if (!res.ok) throw Error((await res.json()).error)
@@ -101,17 +297,38 @@ function goalName() {
 }
 
 async function setup(config) {
+  appConfigured = Boolean(config.configured)
+  builtinVoices = Array.isArray(config.voices) && config.voices.length ? config.voices : DEFAULT_BUILTIN_VOICES
   $('#setup').hidden=false
-  $('.voiceStage').hidden=!config.configured
+  $('.voiceStage').hidden=false
+  $('#dictate').disabled=!config.configured
+  $('#voiceLang').hidden=!config.configured
+  if (!config.configured) $('#voiceHint').textContent='Set SARVAM_API_KEY and restart to enable voice input. You can still type below.'
   $('#sarvamOpts').hidden=!config.configured
+  $('#settingsSetupHint').hidden=config.configured
+  renderVoiceDropdown()
+  renderSettingsVoices()
+  $('#voiceOutput').onchange=()=>{
+    const sel=$('#voiceOutput')
+    if (sel.value===CREATE_VOICE_VALUE) {
+      sel.value=selectedVoice
+      location.hash='#settings'
+      return
+    }
+    saveSelectedVoice(sel.value)
+  }
   const f=$('#brief').elements
   if (!config.configured) {
     $('#voiceSetupHint').hidden=false
     $('#voiceLang').disabled=true
     $('#billFile').disabled=true
     $('#chooseBill').disabled=true
-    $('#loadVoices').disabled=true
-    $('#cloneVoiceBtn').disabled=true
+    $('#cloneRecordBtn').disabled=true
+    $('#chooseCloneFile').disabled=true
+    $('#cloneFile').disabled=true
+    $('#cloneSubmitBtn').disabled=true
+    $('#refreshVoices').disabled=true
+    $('#previewText').disabled=true
   }
   if (config.configured) {
     $('#retryBrief').onclick=()=>task(()=>interpretNote(),$('#retryBrief'))
@@ -123,15 +340,75 @@ async function setup(config) {
       if (file) task(()=>parseBillFile(file))
     }
     $('#clearBill').onclick=()=>resetBill()
-    $('#loadVoices').onclick=()=>task(async()=>{
-      $('#cloneStatus').textContent='Loading Content Studio voices…'
-      const {voices}=await api('voices/list')
-      const sel=$('#voiceOutput')
-      sel.innerHTML='<option value="">Bulbul v3 · Shubh (Default)</option>' +
-        voices.map(v=>`<option value="${escape(v.id)}">Cloned · ${escape(v.name)}${v.language?' ('+escape(v.language)+')':''}</option>`).join('')
-      $('#cloneStatus').textContent=voices.length?`Loaded ${voices.length} Content Studio voice(s).`:'No saved cloned voices yet. Record a 12s clip below.'
-    },$('#loadVoices'))
-    $('#cloneVoiceBtn').onclick=()=>task(()=>cloneUserVoice($('#cloneVoiceBtn')))
+    $('#refreshVoices').onclick=()=>task(()=>loadSavedVoices(),$('#refreshVoices'))
+    $('#cloneRecordBtn').onclick=()=>task(()=>recordCloneSample($('#cloneRecordBtn')))
+    $('#chooseCloneFile').onclick=()=>$('#cloneFile').click()
+    $('#cloneFile').onchange=e=>{
+      const file=e.target.files?.[0]
+      if (!file) return
+      const mime=normalizeAudioMime(file)
+      if (!mime) {
+        setCloneStatus('Unsupported audio format. Choose WAV, MP3, M4A, OGG, or WebM.',true)
+        e.target.value=''
+        return
+      }
+      if (file.size>5000000) {
+        setCloneStatus('Audio file is too large. Keep samples under 5 MB (10–15 seconds).',true)
+        e.target.value=''
+        return
+      }
+      if (file.size<500) {
+        setCloneStatus('Audio file is empty. Try a 10–15 second recording.',true)
+        e.target.value=''
+        return
+      }
+      const kb=(file.size/1024).toFixed(0)
+      setCloneSample(new Blob([file],{type:mime}),`${file.name} · ${kb} KB`)
+    }
+    $('#cloneClearBtn').onclick=()=>{
+      clearCloneSample()
+      setCloneStatus('')
+      if ($('#cloneDoneBar')) $('#cloneDoneBar').hidden=true
+    }
+    $('#cloneForm').onsubmit=e=>{
+      e.preventDefault()
+      task(()=>submitVoiceClone($('#cloneSubmitBtn')))
+    }
+    loadSavedVoices({ silent: true })
+  }
+  $('.voicesPanel').onclick=event=>{
+    const btn=event.target.closest('button[data-voice-action]')
+    if (!btn) return
+    const action=btn.dataset.voiceAction
+    if (action==='select') {
+      saveSelectedVoice(btn.dataset.voiceVal)
+      return
+    }
+    if (action==='preview') {
+      const val=btn.dataset.voiceVal
+      const text=$('#previewText')?.value?.trim() || 'Namaste ji, main Munim bol raha hoon. Sab milakar best rate kya hoga?'
+      const language=$('#cloneLang')?.value || 'hi-IN'
+      const body=val.startsWith('cloned:')
+        ? { text, language, voiceId: val.slice(7), speaker: 'shubh' }
+        : { text, language, voiceId: '', speaker: val === 'builtin:priya' ? 'priya' : 'shubh' }
+      task(()=>play('voices/preview',body),btn)
+      return
+    }
+    if (action==='delete') {
+      const id=btn.dataset.voiceId
+      const name=btn.dataset.voiceName||'this voice'
+      if (!confirm(t('Delete cloned voice "{0}" from Sarvam Content Studio?',name))) return
+      task(async()=>{
+        await api('voices/delete',{id})
+        savedVoices=savedVoices.filter(v=>v.id!==id)
+        if (selectedVoice==='cloned:'+id) saveSelectedVoice(DEFAULT_VOICE)
+        else {
+          renderVoiceDropdown()
+          renderSettingsVoices()
+        }
+        $('#voicesListStatus').textContent='Deleted cloned voice.'
+      },btn)
+    }
   }
   $('#summary').oninput=()=>invalidateNote('Transcript edited. Interpret again to update the vendor request.')
   function clearRequestError() {
@@ -166,7 +443,8 @@ async function setup(config) {
   f.request.setAttribute('aria-required','true')
 
   const rooms=()=>{$('#preview').innerHTML=names.map((name,i)=>`<div class="vendor row">${avatar(i)}<strong>${name}</strong><small>Room 0${i+1}</small></div>`).join('')}
-  const {missing,contacts,cooldown}=config.phone
+  const {missing,contacts,cooldown,single,dialingAllowed=true}=config.phone
+  if (single) $('#checkCampaign').textContent='Check single-call setup'
   const mode=$('#mode'), dial=$('#start'), agree=$('#consent')
   const desk=$('#preview').closest('section')
   const label=desk.querySelector('h2'), tag=desk.querySelector('.tag'), help=desk.querySelector('p')
@@ -179,20 +457,27 @@ async function setup(config) {
   function updateDial() {
     const n=selected().length
     tag.textContent=n+' selected'
-    dial.disabled=!verified || !n || !agree.checked || remaining()>0
+    if (!dialingAllowed) {
+      dial.disabled=true
+      dial.textContent='Outbound calls disabled'
+      return
+    }
+    dial.disabled=!verified || !n || (single && n!==1) || !agree.checked || remaining()>0
     dial.textContent=remaining()>0?'Cooldown · refresh in '+remaining()+' min':
       n===1?'Place 1 test call':'Place '+n+' test calls'
   }
   $('#checkCampaign').onclick=()=>task(async()=>{
     verified=false
     updateDial()
-    $('#phoneInfo').textContent='Checking Sarvam campaign…'
+    $('#phoneInfo').textContent=single?'Checking callbacks…':'Checking Sarvam campaign…'
     try {
-      const {version}=await api('phone/check')
+      await api('phone/check')
       if (mode.value!=='phone') return
       verified=true
       markSetupModel('voice-agents')
-      $('#phoneInfo').textContent='Active campaign · agent matched'+(version?' · v'+version:'')+'. Verify dial window and HTTPS tools in Sarvam.'
+      $('#phoneInfo').textContent=single
+        ? 'Both callback routes reached Munim. Verify the published agent’s tool URLs before dialing.'
+        : 'Active campaign · agent matched. Verify dial window and HTTPS tools in Sarvam.'
       updateDial()
     } catch(err) {
       $('#phoneInfo').textContent=err.message
@@ -225,11 +510,11 @@ async function setup(config) {
     help.textContent=phone?'Select one consenting phone for the first test. Only numbers enrolled on this server are available.':intro
     tip.innerHTML=phone?'<h3>First call checklist</h3><p>Use an active test campaign with your rented number. Connect both HTTPS tools, then check your campaign and approve a tester.</p>':''
     if (phone) {
+      if (single) tip.textContent='One immediate call. Verify the agent version and both callback URLs before approving.'
       $('#preview').innerHTML=contacts.map((c,i)=>`<label class="contact">
-        <input type="checkbox" id="tester${i}"><strong><bdi data-user-text>${escape(c.label)}</bdi></strong><small>Contact ${i+1}</small></label>`).join('')
+        <input type="${single?'radio':'checkbox'}" name="tester" id="tester${i}"><strong><bdi data-user-text>${escape(c.label)}</bdi></strong><small>Contact ${i+1}</small></label>`).join('')
       $('#hint').textContent='Real outbound calls use Sarvam credits. No browser tabs needed.'
-      $('#dictate').hidden=!config.configured
-      $('#phoneInfo').textContent=missing.length?'Set in .env and restart: '+missing.join(', '):'Ready for a read-only campaign check.'
+      $('#phoneInfo').textContent=missing.length?'Set in .env and restart: '+missing.join(', '):single?'Ready for a callback check.':'Ready for a read-only campaign check.'
       $('#checkCampaign').disabled=!!missing.length
       updateDial()
       return
@@ -239,7 +524,6 @@ async function setup(config) {
     dial.disabled=false
     dial.textContent='Create 3 vendor rooms →'
     const live=$('#mode').value==='live'
-    $('#dictate').hidden=!config.configured
     $('#hint').textContent=live ? 'Voice and text go to Sarvam (Dictate, Saaras, 105B, Prism, Mayura, Bulbul).' :
       'Practice with manual replies. No calls are placed.'
   }
@@ -260,14 +544,16 @@ async function setup(config) {
     await task(async()=>{
       const phone=mode.value==='phone'
       const chosen=phone?selected():[]
-      if (phone && (!verified || !chosen.length || !agree.checked)) throw Error('Check the campaign, select a contact and confirm permission.')
+      if (phone && !dialingAllowed) throw Error('Outbound calls are disabled on this server.')
+      if (phone && (!verified || !chosen.length || !agree.checked)) throw Error('Check phone setup, select a contact and confirm permission.')
       if (phone && !confirm(t('Place real calls to {0}?',chosen.map(c=>c.label).join(', '))+'\n'+
-          [goalName(),brief.request,brief.locality,brief.date,brief.start,brief.end].filter(Boolean).join(' · ')+' · '+t('This uses paid credits.'))) return
+          [goalName(),brief.request,brief.locality,brief.date,brief.start,brief.end,brief.target && t('Target {0}',price(brief.target)),brief.ceiling && t('Private limit {0}',price(brief.ceiling))].filter(Boolean).join(' · ')+' · '+t('This uses paid credits.'))) return
       if (phone) {
         verified=false
         agree.checked=false
-        $('#phoneInfo').textContent='Submitting once… If delivery is uncertain, check the campaign before retrying.'
+        $('#phoneInfo').textContent='Submitting once… If delivery is uncertain, check Sarvam call logs before retrying.'
       }
+      const voice=voicePayload()
       const {owner}=await api('start',{
         brief,
         live:phone||mode.value==='live',
@@ -275,7 +561,8 @@ async function setup(config) {
         approved:phone,
         contacts:chosen.map(c=>c.id),
         advisorModel:$('#advisorModel').value,
-        voiceId:$('#voiceOutput').value,
+        voiceId:voice.voiceId,
+        voiceSpeaker:voice.voiceSpeaker,
         subtitleLang:$('#subtitleLang').value,
         anchor:billAnchor,
         usedModels:[...setupUsedModels]
@@ -359,42 +646,69 @@ async function parseBillFile(file) {
   }
 }
 
-async function cloneUserVoice(btn) {
+async function recordCloneSample(btn) {
   if (recording) return recording()
   if (micBusy) return
   silence()
-  const waveEl=$('#voiceWaves')
-  const finish=await capture(()=>recording?.(), true, levels=>updateWaveBars(waveEl, levels))
-  btn.textContent='● Stop voice sample'
+  const waveEl=$('#settingsWaves')
+  const finish=await capture(()=>recording?.(), false, levels=>updateWaveBars(waveEl, levels))
+  const startedAt=Date.now()
+  btn.textContent='● Stop sample'
   btn.classList.add('recording')
-  $('#cloneStatus').textContent='Speak naturally for 10–15 seconds to clone your voice in Content Studio…'
+  setCloneStatus('Speak naturally for 10–15 seconds, then tap Stop.')
   recording=async()=>{
     recording=null
     micBusy=true
     btn.disabled=true
-    btn.textContent='Cloning…'
+    btn.textContent='Processing…'
     try {
       const clip=await finish()
-      const lang=$('#voiceLang')?.value==='unknown'?'en-IN':$('#voiceLang').value
-      const created=await api('voices/create?name='+encodeURIComponent('Munim Buyer')+'&lang='+encodeURIComponent(lang), clip)
-      markSetupModel('content-studio')
-      const sel=$('#voiceOutput')
-      const opt=document.createElement('option')
-      opt.value=created.id
-      opt.textContent=`Cloned · ${created.name}`
-      sel.appendChild(opt)
-      sel.value=created.id
-      $('#cloneStatus').textContent=`Voice cloned in Content Studio! Munim will speak in your voice.`
+      const secs=Math.max(1,Math.round((Date.now()-startedAt)/1000))
+      const kb=(clip.size/1024).toFixed(0)
+      setCloneSample(clip,`Recorded sample · ~${secs}s · ${kb} KB`)
+      setCloneStatus('Sample ready! Listen back above, enter a name, and click Clone voice.')
     } catch (e) {
-      $('#cloneStatus').textContent=e.message
+      setCloneStatus(e.message,true)
       notice(e.message)
     } finally {
       micBusy=false
       updateWaveBars(waveEl, null)
       btn.classList.remove('recording')
-      btn.textContent='Clone my voice (12s)'
+      btn.textContent='Record sample (12s)'
       btn.disabled=false
     }
+  }
+}
+
+async function submitVoiceClone(btn) {
+  const name=$('#cloneName').value.trim()
+  if (!name) {
+    $('#cloneName').focus()
+    throw Error('Enter a name for your voice.')
+  }
+  if (!cloneClip) throw Error('Record or upload a 10–15 second audio sample first.')
+  const lang=$('#cloneLang')?.value || 'hi-IN'
+  const origLabel=btn.textContent
+  btn.disabled=true
+  btn.textContent='Cloning…'
+  setCloneStatus('Sending sample to Sarvam Content Studio…')
+  try {
+    const created=await api('voices/create?name='+encodeURIComponent(name)+'&lang='+encodeURIComponent(lang), cloneClip)
+    markSetupModel('content-studio')
+    const entry={ id: created.id, name: created.name || name, language: created.language || lang }
+    savedVoices=[entry, ...savedVoices.filter(v=>v.id!==entry.id)]
+    voicesLoaded=true
+    saveSelectedVoice('cloned:'+entry.id)
+    clearCloneSample()
+    $('#cloneName').value=''
+    setCloneStatus(`Voice "${entry.name}" cloned and selected!`)
+    if ($('#cloneDoneBar')) $('#cloneDoneBar').hidden=false
+  } catch (e) {
+    setCloneStatus(e.message,true)
+    throw e
+  } finally {
+    btn.textContent=origLabel
+    btn.disabled=!cloneClip || !appConfigured
   }
 }
 
@@ -539,7 +853,7 @@ function vendor(c) {
       ${isTalking(c)?`<form id="reply">
         ${live?`<div class="vendorVoice">
           <div id="roomWaves" class="voiceWaves compact" aria-hidden="true">${'<i></i>'.repeat(15)}</div>
-          <div class="actions"><button type="button" data-action="speak">▶ Hear Munim${state.voiceId?' (Cloned)':''}</button>
+          <div class="actions"><button type="button" data-action="speak">▶ Hear Munim${state.voiceId?' (Cloned)':state.voiceSpeaker==='priya'?' (Female)':''}</button>
           <button type="button" class="primary" id="mic" data-action="mic">Speak reply</button></div>
         </div>
         <input name="reply" maxlength="600" placeholder="Or type a reply in your language" required>`:
@@ -616,11 +930,16 @@ async function interpretNote() {
   $('#retryBrief').disabled=true
   $('#summary').readOnly=true
   try {
+    const before=new FormData(form)
     const {fields}=await api('brief',{text})
+    const now=new FormData(form)
+    if ([...before.keys()].some(key=>now.get(key)!==before.get(key))) {
+      throw Error('Your form changed. Review your edits before interpreting again.')
+    }
     markSetupModel('sarvam-105b')
     if (!fields.request?.trim()) throw Error('Please include the product or service you need.')
     if (billAnchor) resetBill()
-    for (const key of ['request','goal','locality','date','start','end','target','ceiling']) {
+    for (const key of ['request','goal','persona','locality','date','start','end','target','ceiling']) {
       f[key].value=fields[key]||''
     }
     if (!f.goal.value) throw Error('Choose a goal for your request.')
@@ -831,6 +1150,7 @@ $('#room').onclick=event=>{
 
 window.onhashchange=()=>{
   if (roomToken()!==token) location.reload()
+  else applyRoute()
 }
 async function init() {
   if (!token) {
@@ -840,9 +1160,7 @@ async function init() {
       throw Error((await response.json()).error)
     }
     await setup(await response.json())
-    if (/^#(sarvamJourney|svc-\d\d)$/.test(location.hash)) {
-      document.getElementById(location.hash.slice(1))?.scrollIntoView({behavior:'instant'})
-    }
+    applyRoute()
     return
   }
   await refresh()
@@ -890,7 +1208,7 @@ window.addEventListener('online', () => {
   renderStatus()
   const err = document.getElementById('error')
   if (err && err.textContent===t('You are offline. Reconnect to use live voice and vendor negotiation.')) err.hidden = true
-  if (!token && $('#setup').hidden) init().catch(e=>notice(e.message))
+  if (!token && $('#setup').hidden && $('#settings').hidden) init().catch(e=>notice(e.message))
   if (token) (state ? refresh() : init()).catch(e=>notice(e.message))
 })
 
