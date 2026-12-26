@@ -1,15 +1,53 @@
 import {randomUUID} from 'node:crypto'
 import {setting,review} from './models.js'
-import {scope,endCall} from '../quotes/policy.js'
+import {agentScope,endCall} from '../quotes/policy.js'
 import {reconcile} from '../quotes/receipt.js'
 
-export function settings() {
-  const [key,org,workspace,app,campaign]=['KEY','ORG','WORKSPACE','AGENT','CAMPAIGN'].map(k=>setting('VOICE_'+k))
+const roster=new Map()
+function contact(number) {
+  if (!roster.has(number)) roster.set(number,randomUUID())
+  return {id:roster.get(number),label:'Test phone · '+number.slice(-4)}
+}
+
+function workspaceSettings(missing) {
+  const org=setting('VOICE_ORG')
+  const workspace=setting('VOICE_WORKSPACE')
+  const key=setting('VOICE_KEY')||setting()
+  if (!key) missing.push('VOICE_KEY or SARVAM_API_KEY')
+  if (!org || !/^[\w-]+$/.test(org)) missing.push('VOICE_ORG')
+  if (!workspace || !/^[\w-]+$/.test(workspace)) missing.push('VOICE_WORKSPACE')
+  return {key,org,workspace}
+}
+
+export function setup() {
+  const missing=[]
+  const {org,workspace,key}=workspaceSettings(missing)
+  const [app,campaign]=['AGENT','CAMPAIGN'].map(k=>{
+    const value=setting('VOICE_'+k)
+    if (!value || !/^[\w-]+$/.test(value)) missing.push('VOICE_'+k)
+    return value
+  })
   const numbers=(setting('VOICE_TEST_NUMBERS')||'').split(',').map(s=>s.trim())
-  if (!key || ![org,workspace,app,campaign].every(s=>s && /^[\w-]+$/.test(s)) ||
-      numbers.length<3 || numbers.length>5 || numbers.some(n=>!/^\+91[6-9]\d{9}$/.test(n)) ||
-      new Set(numbers).size!==numbers.length) return null
-  return {key,org,workspace,app,campaign,numbers}
+  if (numbers.length>5 || numbers.some(n=>!/^\+91[6-9]\d{9}$/.test(n)) ||
+      new Set(numbers).size!==numbers.length)
+    missing.push('VOICE_TEST_NUMBERS (1–5 distinct +91 mobiles)')
+  return {missing,config:missing.length ? null : {key,org,workspace,app,campaign,numbers}}
+}
+
+export function settings() {
+  return setup().config
+}
+
+export function contacts(config) {
+  return config?.numbers.map(contact)||[]
+}
+
+export function select(config,ids) {
+  if (!Array.isArray(ids) || !ids.length || ids.length>5 || new Set(ids).size!==ids.length)
+    throw Error('Select at least one enrolled test contact.')
+  const numbers=ids.map(id=>config.numbers.find(n=>contact(n).id===id))
+  if (numbers.some(n=>!n)) throw Error('Contact list changed. Refresh and review the selection.')
+  return {...config,numbers}
 }
 
 async function request(config,path,body,signal) {
@@ -18,27 +56,80 @@ async function request(config,path,body,signal) {
     body:body?JSON.stringify(body):undefined,
     signal:AbortSignal.any([signal,AbortSignal.timeout(20000)])
   })
-  if (!res.ok) throw Error('Voice Agents HTTP '+res.status)
+  if (!res.ok) {
+    const hint={401:'Check the workspace API key.',403:'Check Voice Agents access.',404:'Check the organisation, workspace, campaign and agent IDs.',429:'Check rate limits and credits.'}
+    throw Error('Voice Agents HTTP '+res.status+'. '+(hint[res.status]||'Check the Sarvam dashboard.'))
+  }
   return res
 }
 
+function collection(config) {
+  return 'scheduling/v1/orgs/'+config.org+'/workspaces/'+config.workspace+'/campaigns'
+}
+
+function campaignPath(config) {
+  return collection(config)+'/'+config.campaign
+}
+
+// Read-only setup. Selecting or dialling a campaign is always a separate action.
+export async function listCampaigns() {
+  const missing=[]
+  const config=workspaceSettings(missing)
+  if (missing.length) throw Error('Set '+missing.join(', ')+' in your private .env first.')
+  const rows=[]
+  const signal=AbortSignal.timeout(20000)
+  for (let offset=0; ; ) {
+    const path=collection(config)+'?limit=100&offset='+offset
+    const page=await (await request(config,path,null,signal)).json()
+    if (!Array.isArray(page.items)) throw Error('Unexpected Voice Agents campaign list.')
+    for (const item of page.items) {
+      rows.push({
+        name:item.name,status:item.status,VOICE_AGENT:item.app_id||item.app_config?.app_id,
+        VOICE_CAMPAIGN:item.campaign_id,version:item.app_version??item.app_config?.app_version
+      })
+    }
+    offset+=page.items.length
+    if (!page.items.length || offset>=page.total || page.total==null) return rows
+  }
+}
+
+export async function check(config,signal=AbortSignal.timeout(10000)) {
+  const campaign=await (await request(config,campaignPath(config),null,signal)).json()
+  if (campaign.campaign_id!==config.campaign) throw Error('Campaign ID mismatch. Check VOICE_CAMPAIGN.')
+  if (campaign.status!=='active') throw Error('Activate the test campaign in Sarvam first.')
+  if ((campaign.app_id||campaign.app_config?.app_id)!==config.app)
+    throw Error('The campaign uses a different agent. Check VOICE_AGENT.')
+  const version=campaign.app_version ?? campaign.app_config?.app_version
+  const expected=setting('VOICE_AGENT_VERSION')
+  if (expected && (!/^[1-9]\d*$/.test(expected) || Number(version)!==Number(expected)))
+    throw Error('The committed agent version differs from VOICE_AGENT_VERSION. Check the campaign in Sarvam.')
+  const attempts=campaign.app_config?.retry_config?.max_retries
+  if (attempts!=null && Number(attempts)!==0)
+    throw Error('Turn off campaign retries before testing.')
+  return {version:version||null}
+}
+
 export async function launch(run,config) {
-  const {org,workspace,campaign,numbers}=config
+  const {numbers}=config
   const users=run.calls.map(c=>{
     return {user_identifier:c.remoteId,user_phone_number:numbers[c.id],
-      app_variables:{job_scope:scope(run.brief),dial_ref:c.remoteId}}
+      app_variables:{job_scope:agentScope(run.brief),persona_style:run.brief.persona||'balanced',dial_ref:c.remoteId,...(run.anchor?.total?{anchor_proof:`Past bill ${run.anchor.total} rupay`}:{})}}
   })
   // A submission timeout may have queued calls. Never resubmit automatically.
-  const path='scheduling/v1/orgs/'+org+'/workspaces/'+workspace+'/campaigns/'+campaign+'/cohorts/stream'
+  const path=campaignPath(config)+'/cohorts/stream'
   const response=await request(config,path,{name:'munim-'+randomUUID(),users},run.signal)
   const result=await response.json()
   if (!result.cohort_id) throw Error('Missing cohort ID. Check the campaign before dialing again.')
+  if (result.status==='failed'||result.result?.rejected_records>=users.length)
+    throw Error('Sarvam rejected the contacts. Check cohort validation.')
   run.cohort=result.cohort_id
+  run.processing=result.status!=='completed'
   run.notice=result.result?.rejected_records?'Some contacts rejected. Check campaign results.':'Cohort submitted · waiting for call results'
 }
 
 export async function applyAttempt(run,c,a,loadTranscript,analyze=review) {
-  if (c.stage!=='dialing'||c.processed===a.attempt_id || !a.attempt_id || !a.end_datetime) return
+  if (c.stage!=='dialing'||c.processed===a.attempt_id || !a.attempt_id) return
+  if (!a.end_datetime && !['busy','no_answer','failed'].includes(a.connectivity_status)) return
   const retries=Number(a.retry_attempt||0)
   if (retries < (c.retries||0)) return
   c.retries=retries
@@ -46,7 +137,11 @@ export async function applyAttempt(run,c,a,loadTranscript,analyze=review) {
   c.progress={busy:'Busy',no_answer:'No answer',connected:'Connected',failed:'Call failed'}[status]||'Unreachable'
   if (/voicemail|answering.machine/i.test([a.failure_reason,a.ended_by,a.disconnect_reason].join(' ')))
     return endCall(c,'Voicemail')
-  if (status!=='connected' || !a.interaction_id) {
+  if (status==='connected' && !a.interaction_id) {
+    c.progress='Waiting for interaction ID'
+    return
+  }
+  if (status!=='connected') {
     if (/retry|reschedule/i.test(a.next_action_status||'')) {
       c.progress+=' · retry scheduled'
       c.processed=a.attempt_id
@@ -54,7 +149,10 @@ export async function applyAttempt(run,c,a,loadTranscript,analyze=review) {
     return
   }
   const {messages}=await loadTranscript(a.interaction_id)
-  if (!messages?.length) return
+  if (!messages?.length) {
+    c.progress='Waiting for transcript'
+    return
+  }
   c.turns=messages.filter(t=>['assistant','user'].includes(t.role) && typeof t.content==='string')
     .map(t=>({speaker:t.role==='user'?c.name:'Munim',text:t.content}))
   c.finished=Date.parse(/Z|[+-]\d\d:\d\d$/.test(a.end_datetime)?a.end_datetime:a.end_datetime+'Z')
@@ -63,11 +161,14 @@ export async function applyAttempt(run,c,a,loadTranscript,analyze=review) {
   c.progress='Reviewing transcript'
   c.reviewStatus='Reviewing'
   try {
-    const audit=await analyze(c.turns)
+    const audit=await analyze(c.turns,run.brief)
     if (run.signal.aborted) return
     reconcile(c,run.brief,audit)
-    if (c.liveQuote && (c.liveQuote.phase!=='confirmed' || c.liveQuote.interaction!==c.interaction ||
-        c.liveQuote.amount!==c.total || c.liveQuote.slot!==c.slot)) c.mismatch=true
+    const q=c.liveQuote
+    if (c.stage==='quoted' && run.brief.goal!=='availability' && (!q || q.phase!=='confirmed' ||
+        q.interaction!==c.interaction || q.amount!==c.total || q.slot!==(c.slot||''))) c.mismatch=true
+    if (c.expires && q?.until) c.expires=Math.min(c.expires,q.until)
+    if (c.mismatch) c.progress='Transcript conflict · review'
     c.reviewStatus='Sarvam 105B'
     if (audit.voicemail && c.turns.length===0) c.reason='Voicemail'
   } catch {
@@ -89,20 +190,33 @@ export async function sync(run,config) {
     const query=new URLSearchParams({start_datetime:new Date(run.created-60000).toISOString(),
       end_datetime:new Date().toISOString(),limit:'100'})
     const get=async path=>(await request(config,analytics(config)+path,null,run.signal)).json()
-    const {items}=await get('attempts?'+query)
+    if (run.processing) {
+      const path=campaignPath(config)+'/cohorts/'+encodeURIComponent(run.cohort)
+      const info=await (await request(config,path,null,run.signal)).json()
+      if (info.status==='failed'||info.result?.rejected_records>=run.calls.length) {
+        run.notice='Cohort rejected · see campaign validation results'
+        for (const c of open) endCall(c,'Contact rejected')
+        return
+      }
+      if (info.status!=='completed') {
+        run.notice='Sarvam is validating the contact list'
+        return
+      }
+      run.processing=false
+      run.rejected=info.result?.rejected_records||0
+    }
+    query.set('filter_conditions',JSON.stringify([{field:'cohort_id',operator:'equals',value:run.cohort}]))
+    const payload=await get('attempts?'+query)
+    const items=Array.isArray(payload?.items)?payload.items:[]
     await Promise.all(open.map(async c=>{
       const attempt=items.filter(a=>a.campaign_id===config.campaign && a.cohort_id===run.cohort &&
-        a.user_identifier===c.remoteId).sort((a,b)=>b.retry_attempt-a.retry_attempt)[0]
+        a.user_identifier===c.remoteId).sort((a,b)=>(Number(b.retry_attempt)||0)-(Number(a.retry_attempt)||0))[0]
       if (attempt) await applyAttempt(run,c,attempt,id=>get('transcripts/'+encodeURIComponent(id)))
+      else if (!c.liveQuote && Date.now()-run.created>10*60000) endCall(c,'No result after 10 min · check campaign')
     }))
-    run.notice='Campaign results · retries managed by Sarvam'
+    run.notice=run.rejected?'Some contacts rejected · check Sarvam campaign':
+      run.calls.some(c=>c.stage==='dialing')?'Waiting for call results · checking every 10 seconds':'Campaign review complete'
   } catch {
     run.notice='Analytics delayed · check Voice Agents dashboard'
   } finally {run.syncing=false}
-}
-
-export async function recording(run,c) {
-  if (!c.interaction || !run.config) throw Error('No phone recording available.')
-  const path=analytics(run.config)+'recordings/'+encodeURIComponent(c.interaction)
-  return Buffer.from(await (await request(run.config,path,null,run.signal)).arrayBuffer())
 }

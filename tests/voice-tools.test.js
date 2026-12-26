@@ -2,11 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 import {readFileSync} from 'node:fs'
+import {maxPrice} from '../src/quotes/policy.js'
 import {register,unregister,handleTool} from '../src/sarvam/tools.js'
 
 const contract=JSON.parse(readFileSync(new URL('../docs/voice/tools.openapi.json',import.meta.url)))
-function fixture(t,target=1500) {
-  const run={signal:new AbortController().signal,brief:{date:'2099-01-01',start:'10:00',end:'13:00',target,ceiling:2400},
+function fixture(t,target=1500,brief) {
+  const run={signal:new AbortController().signal,brief:brief??{date:'2099-01-01',start:'10:00',end:'13:00',target,ceiling:2400},
     calls:Array.from({length:5},()=>({remoteId:randomUUID(),stage:'dialing'}))}
   register(run)
   t.after(()=>unregister(run))
@@ -34,6 +35,10 @@ test('same-job anonymous match, two questions max, exact readback',t=>{
   const first=b.compare()
   assert.deepEqual(first,{action:'match',revision:2,amount_inr:1600})
   assert.deepEqual(b.compare(),first)
+  // Cannot confirm without completing readback after a counter decision
+  assert.equal(b.put('confirmed',2000,'10:30'),'stop')
+  // Cannot raise price without marking firm
+  assert.equal(b.put('all_in',2100,'10:30',false),'stop')
   assert.equal(b.put('all_in',1800,'10:30'),'compare')
   assert.equal(b.compare().action,'ask_best')
   assert.equal(b.put('all_in',1700,'10:30'),'readback')
@@ -73,14 +78,16 @@ test('wrong interaction, stale tool output, late tool call, out of window and du
   assert.equal(a.compare().action,'stop')
 })
 
-test('tool names, request bodies and response enums stay aligned',t=>{
+test('tool names, request bodies, maxPrice and response enums stay aligned',t=>{
   const [a]=fixture(t)
+  assert.equal(contract.components.schemas.Decision.properties.amount_inr.maximum,maxPrice)
+  assert.equal(contract.paths['/voice/record_quote'].post.requestBody.content['application/json'].schema.properties.amount_inr.maximum,maxPrice)
   for(const op of Object.values(contract.paths)) {
     const {operationId,requestBody}=op.post
     const shape=requestBody.content['application/json'].schema
     const args={...a.args}
     if (operationId==='record_quote') Object.assign(args,{event:'opening',slot_ist:'',firm:false,share_price:false,amount_inr:1500})
-    assert.deepEqual(Object.keys(args).sort(),shape.required.toSorted())
+    assert.deepEqual(Object.keys(args).sort(),[...shape.required].sort())
     const result=handleTool(operationId,args)
     assert.ok(contract.components.schemas.Decision.properties.action.enum.includes(result.action))
   }
@@ -97,4 +104,27 @@ test('fixed opening stays firm, changed scope and no permission cannot leak an o
   assert.equal(handleTool('get_lowest_live_quote',{...b.args,job_id:'foreign'}).action,'stop')
   assert.equal(b.compare().action,'ask_target')
   assert.equal(b.put('all_in',1800,'11:00'),'stop')
+})
+
+test('phone bargaining may counter an expensive opening but never confirm above the private ceiling',t=>{
+  const [a,b,c]=fixture(t,1000,{request:'100 samosas',goal:'bargain',target:1000,ceiling:2000})
+  assert.equal(a.price(2400,'',true),'stop')
+  assert.equal(a.put('confirmed',2400),'stop')
+  assert.equal(b.price(2600,''),'compare')
+  assert.equal(b.compare().amount_inr,1000)
+  assert.equal(b.put('all_in',2300),'compare')
+  assert.equal(b.compare().action,'ask_best')
+  assert.equal(b.put('all_in',2001),'stop')
+  assert.equal(b.compare().action,'stop')
+  assert.equal(c.price(2500,''),'compare')
+  assert.equal(c.compare().action,'ask_target')
+  assert.equal(c.put('all_in',2000,'',true),'readback')
+  assert.equal(c.put('confirmed',2000),'finish')
+})
+
+test('unscheduled wholesale phone quotes accept an empty slot and skip negotiation',t=>{
+  const [vendor]=fixture(t,0,{goal:'quote',target:0,ceiling:0})
+  assert.equal(vendor.price(175000,''),'readback')
+  vendor.put('confirmed',175000,'',true,false)
+  assert.ok(Number.isFinite(vendor.c.liveQuote?.until))
 })

@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs'
 const git = (...args) => execFileSync('git', args, {
   encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['pipe','pipe','pipe']
 })
-const envFile = /(^|\/)\.env(?:\.|$)/i
+const envFile = /(^|\/)\.env(?:\.(?!example$)|$)/i
 const patterns = [
   /\bsk[-_][a-zA-Z0-9_-]{20,}/,
   /\b(?:SARVAM_API_KEY|VOICE_KEY|VOICE_TOOL_SECRET|api-subscription-key|x-api-key)["']?\s*[:=]\s*["']?[\w./+~=-]{20,}/i,
@@ -14,7 +14,7 @@ const patterns = [
 function scan(objects) {
   const seen = new Set()
   for (const [id, path] of objects) {
-    if (envFile.test(path)) throw Error('Environment files must stay outside Git.')
+    if (envFile.test(path)) throw Error('Environment files must stay outside Git: ' + path)
     if (seen.has(id)) continue
     seen.add(id)
     const kind = git('cat-file','-t',id).trim()
@@ -52,8 +52,9 @@ function history(mode) {
 }
 
 try {
-  const mode=process.argv[2]
+  const mode=process.argv[2] || '--all'
   scan(mode==='--staged' ? staged() : history(mode))
+  console.log('Secret scan OK.')
 } catch (err) {
   console.error('Munim secret check blocked this operation.',err.code || err.status ? 'Git scan failed.' : err.message)
   process.exitCode=1

@@ -1,41 +1,95 @@
+import {localeFiles} from '../public/languages.js'
 import * as hooks from './sarvam/tools.js'
 import * as voice from './sarvam/campaign.js'
 import {receipt,reconcile} from './quotes/receipt.js'
 import http from 'node:http'
 import {readFileSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
+import {pathToFileURL} from 'node:url'
 import * as sarvam from './sarvam/models.js'
-import {active, todayIST, validateBrief, scope, join, negotiate, eligibility, book, decide, endCall} from './quotes/policy.js'
+import {active, todayIST, validateBrief, scope, join, negotiate, eligibility, book, decide, endCall, isBareYes} from './quotes/policy.js'
 
 const sessions = new Map()
-const files = new Map(['index.html','app.js','style.css','mic.js'].map(name=>
+const staticAssets = [
+  'languages.js','i18n.js',...localeFiles,
+  'index.html','app.js','style.css','mic.js',
+  'manifest.webmanifest','sw.js',
+  'icon.svg','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png'
+]
+const files = new Map(staticAssets.map(name=>
   ['/'+name, readFileSync(new URL('../public/'+name,import.meta.url))]))
-const vendors = ['CoolFix AC','Breeze Care','Urban Air','Frost Assist','AirWorks']
+function staticMime(path) {
+  if (path.endsWith('.json')) return 'application/json'
+  if (path.endsWith('.js')) return 'text/javascript'
+  if (path.endsWith('.css')) return 'text/css'
+  if (path.endsWith('.webmanifest')) return 'application/manifest+json'
+  if (path.endsWith('.svg')) return 'image/svg+xml'
+  if (path.endsWith('.png')) return 'image/png'
+  return 'text/html'
+}
+const vendors = ['Vendor A','Vendor B','Vendor C','Vendor D','Vendor E']
 let lastCampaign=0
-const port = Number(process.env.PORT || 4173)
+const port = Number(sarvam.setting('PORT') || 4173)
+const host = sarvam.setting('HOST') || (process.env.PORT ? '0.0.0.0' : '127.0.0.1')
+const callbackPort = Number(sarvam.setting('VOICE_CALLBACK_PORT') || 0)
+const audioTypes = new Set(['audio/wav','audio/webm','audio/ogg','audio/mp4','audio/mpeg'])
+const docTypes = new Set(['application/pdf','image/png','image/jpeg','image/webp'])
 
-async function start(brief,live,phone,approved) {
-  const config=phone && voice.settings()
-  if (phone && !hooks.ready()) throw Error('Configure the Voice Agents tool secret first.')
-  brief=validateBrief(brief)
-  if (phone && (!live || !config || !approved || brief.count>config.numbers.length))
-    throw Error('Check Voice Agents configuration, contact count and consent.')
-  if (phone && Date.now()-lastCampaign<600000) throw Error('Wait ten minutes before a second campaign.')
+function phoneSetup() {
+  const {missing,config}=voice.setup()
+  if (!hooks.ready()) missing.push('VOICE_TOOL_SECRET (32+ characters)')
+  if (!sarvam.configured()) missing.push('SARVAM_API_KEY for transcript review')
+  return {missing,config}
+}
+
+function requirePhone() {
+  const {config,missing}=phoneSetup()
+  if (!config || missing.length) throw Error('Check '+missing.join(', '))
+  return config
+}
+
+async function start(brief,live,phone,approved,selection,extras={}) {
+  if (phone && (!live || !approved)) throw Error('Confirm consent before placing real calls.')
+  const config=phone && voice.select(requirePhone(),selection)
+  brief=validateBrief({...brief,anchor:extras.anchor||null,count:phone?config.numbers.length:3})
+  if (phone && Date.now()-lastCampaign<600000) throw Error('Wait ten minutes before another submission. Check Sarvam before retrying.')
   if (live && !sarvam.configured()) throw Error('Add the Sarvam key first.')
   if (sessions.size >= 160) throw Error('Session capacity reached. Restart the demo to clear it.')
   const owner = randomUUID()
   const calls = vendors.slice(0,brief.count).map((name,id)=>({
-    name:phone?'Test vendor '+(id+1):name,id,phone,token:phone?undefined:randomUUID(),turns:[],stage:phone?'dialing':'invited',counters:0,created:Date.now()
+    name:phone?voice.contacts(config)[id].label:name,id,phone,token:phone?undefined:randomUUID(),turns:[],stage:phone?'dialing':'invited',counters:0,created:Date.now()
   }))
-  const run = {owner,calls,brief,live,phone,config,signal:AbortSignal.timeout(7200000),created:Date.now()}
+  const usedModels = new Set()
+  if (Array.isArray(extras.usedModels)) for (const m of extras.usedModels) if (typeof m==='string') usedModels.add(m)
+  if (phone) usedModels.add('voice-agents')
+  const run = {
+    owner,calls,brief,live,phone,config,
+    advisorModel:sarvam.safeAdvisorModel(extras.advisorModel||'gemma4'),
+    voiceId:typeof extras.voiceId==='string'?extras.voiceId.slice(0,120):'',
+    anchor:brief.anchor||null,
+    subtitleLang:typeof extras.subtitleLang==='string'?extras.subtitleLang:'en-IN',
+    usedModels,
+    advice:null,
+    signal:AbortSignal.timeout(7200000),created:Date.now()
+  }
+  if (run.anchor) usedModels.add('document-ai')
+  if (run.voiceId) usedModels.add('content-studio')
   if (phone) {
     for (const c of calls) c.remoteId=randomUUID()
     hooks.register(run)
     lastCampaign=Date.now()
+    try {
+      await voice.check(config,run.signal)
+    } catch (err) {
+      lastCampaign=0
+      hooks.unregister(run)
+      throw Error('Campaign check failed before submission. '+err.message)
+    }
     try {await voice.launch(run,config)}
     catch (err) {hooks.unregister(run); throw Error(err.message+' Check campaign delivery before retrying.')}
     run.timer=setInterval(()=>voice.sync(run,config),10000)
     run.timer.unref()
+    void voice.sync(run,config)
   }
   sessions.set(owner,{run})
   for (const call of calls) if (call.token) sessions.set(call.token,{run,call})
@@ -65,48 +119,82 @@ function expire(run) {
     }
   }
 }
-setInterval(()=>{
+
+const sweepTimer = setInterval(()=>{
   for (const {run,call} of sessions.values()) {
     if (call) continue
     if (Date.now()-run.created>2*3600000) cleanup(run)
     else expire(run)
   }
-},15000).unref()
+},15000)
+sweepTimer.unref()
+
+function bestPeerQuote(run, currentCall) {
+  let lowest = Infinity
+  for (const peer of run.calls) {
+    if (peer === currentCall || !peer.sharePrice || peer.slot!==currentCall.slot) continue
+    if (!eligibility(peer, run.brief) && peer.stage === 'quoted' && peer.total > 0) {
+      lowest = Math.min(lowest, peer.total)
+    }
+  }
+  return Number.isFinite(lowest) ? lowest : 0
+}
 
 function view({run,call}) {
   const {live,brief,booking,calls}=run
-  return {live,phone:run.phone,notice:run.notice,brief:call ? undefined : brief,scope:scope(brief),vendor:call?.id,
+  return {live,phone:run.phone,notice:run.notice,brief:call ? undefined : brief,scope:scope(brief),goal:brief.goal,bookable:!run.phone && (!brief.request || !!brief.start && brief.goal!=='availability'),vendor:call?.id,
     booking:!call || booking?.id===call.id ? booking : undefined,
+    advisorModel:run.advisorModel,
+    voiceId:run.voiceId,
+    subtitleLang:run.subtitleLang,
+    anchor:call ? undefined : run.anchor,
+    advice:call ? undefined : run.advice,
+    usedModels:[...run.usedModels],
     calls:(call?[call]:calls).map(c=>({
-      id:c.id,name:c.name,token:call ? undefined : c.token,stage:c.stage,
-      receipt:receipt(c,brief),progress:c.stage==='dialing'?c.progress:undefined,retries:c.retries,recording:!!c.interaction,
-      opening:c.opening??c.liveQuote?.opening,total:c.total??c.liveQuote?.amount,expires:c.expires,proof:c.proof,
+      id:c.id,name:c.name,token:call ? undefined : c.token,stage:c.stage,availability:c.availability,
+      receipt:receipt(c,brief),progress:c.stage==='dialing'?c.progress:undefined,retries:c.retries,
+      opening:c.opening??c.liveQuote?.opening,total:c.total??c.liveQuote?.amount,awaitingTime:!!c.awaitingTime,sharePrice:!!c.sharePrice,slot:c.slot||c.liveQuote?.slot||'',
+      expires:c.expires,proof:c.proof,prism:c.prism,floorStopped:!!c.floorStopped,
       busy:!!c.controller,reason:eligibility(c,brief),
-      turns:c.turns.map(({speaker,text,time,audio})=>({speaker,text,time,recorded:!!audio}))
+      turns:c.turns.map(({speaker,text,time,prism,translation,roman})=>({speaker,text,time,prism,translation,roman}))
     }))}
 }
 
 async function bodyOf(req) {
+  const contentType=req.headers['content-type']?.split(';')[0]?.trim().toLowerCase()
+  const isDoc = docTypes.has(contentType)
+  const isAudio = audioTypes.has(contentType)
+  const limit = isDoc ? 10000000 : isAudio ? 2000000 : 16384
   let length=0
   const chunks=[]
   for await(const part of req) {
     length+=part.length
-    if (length>1000000) throw Error('Clip too long. Keep turns under 25 seconds.')
+    if (length>limit) throw Error(isDoc ? 'File too large. Keep bills under 10 MB.' : isAudio ? 'Clip too long. Keep turns under 25 seconds.' : 'Message too long.')
     chunks.push(part)
   }
   const bytes=Buffer.concat(chunks)
-  if (req.headers['content-type']==='audio/wav') {
-    if (bytes.toString('ascii',0,4)!=='RIFF' || bytes.length<2000) throw Error('Please record a longer turn.')
-    return {audio:bytes}
+  if (isDoc) {
+    if (bytes.length<100) throw Error('Uploaded document is empty.')
+    return {file:bytes, mimeType:contentType}
   }
-  if (bytes.length>8192) throw Error('Message too long.')
-  return bytes.length ? JSON.parse(bytes) : {}
+  if (isAudio) {
+    if (contentType==='audio/wav' && bytes.toString('ascii',0,4)!=='RIFF') throw Error('Invalid WAV recording.')
+    if (bytes.length<500) throw Error('Please speak a little longer.')
+    return {audio:bytes, mimeType:contentType}
+  }
+  if (!bytes.length) return {}
+  let parsed
+  try { parsed = JSON.parse(bytes) }
+  catch { throw Error('Malformed JSON request.') }
+  if (!parsed || typeof parsed!=='object' || Array.isArray(parsed)) throw Error('Expected a JSON object.')
+  return parsed
 }
 
-async function analyze(c,brief) {
+async function analyze(c,brief,run) {
   try {
-    reconcile(c,brief,await sarvam.review(c.turns))
+    reconcile(c,brief,await sarvam.review(c.turns,brief))
     c.reviewStatus='Sarvam 105B'
+    run?.usedModels.add('sarvam-105b')
   } catch {
     c.reviewStatus='Policy only · review unavailable'
   }
@@ -118,15 +206,60 @@ async function respond(run,c,data) {
   c.controller=new AbortController()
   const {signal}=c.controller
   try {
-    let {audio,text,intent,total}=data
-    if (audio) text=await sarvam.transcribe(audio,signal)
+    let {audio,mimeType,text,intent,total}=data
+    if (audio) {
+      text=await sarvam.transcribe(audio,signal,'turn.wav','unknown',mimeType)
+      run.usedModels.add('saaras:v4')
+    }
     if (typeof text!=='string' || !text.trim() || text.length>600) throw Error('Enter a short reply.')
-    const facts = run.live ? await sarvam.interpret(c.turns.at(-1).text,text,signal) :
-      {intent,total,uncertain:intent==='unclear'}
+    if (!run.live && run.brief.goal!=='availability' && ['available','unavailable'].includes(intent))
+      throw Error('Enter a price for this request.')
+    if (!run.live && run.brief.goal==='availability' && !['available','unavailable','decline','unclear'].includes(intent))
+      throw Error('Choose an availability response.')
+    const lastPrompt = c.turns.at(-1).text
+    let facts, prism = null
+    // A bare yes is meaningful only after an explicit price probe or a full readback.
+    const directYes = run.live && c.total && !c.awaitingTime && ['probe','readback'].includes(c.stage) &&
+      isBareYes(text)
+    if (directYes) {
+      facts={intent:'yes',total:0,uncertain:false}
+    } else if (run.live) {
+      const [interpResult, prismResult] = await Promise.all([
+        sarvam.interpret(lastPrompt,text,signal,run.brief.goal),
+        sarvam.analyzeTurnWithPrism(lastPrompt,text,run.brief.goal,signal).catch(()=>null)
+      ])
+      facts = interpResult
+      prism = prismResult
+      run.usedModels.add('sarvam-105b')
+      if (prism) {
+        c.prism = prism
+        run.usedModels.add('sarvam-prism')
+      }
+    } else {
+      if (c.awaitingTime && data.slot) {
+        intent='yes'
+        total=0
+        text=data.slot+' IST'
+      }
+      facts = {intent,total,slot:data.slot,uncertain:intent==='unclear'}
+    }
     expire(run)
     if (signal.aborted) throw Error('Call ended.')
-    negotiate(c,run.brief,facts,{speaker:c.name,text,time:Date.now(),audio})
-    if (run.live && !active.includes(c.stage)) await analyze(c,run.brief)
+    // Transient speech only — raw audio is never stored as a call recording.
+    const turn = {speaker:c.name,text,time:Date.now(),prism}
+    negotiate(c,run.brief,facts,turn,Date.now(),bestPeerQuote(run,c))
+    // P1 Live Regional Subtitles via Mayura / Sarvam-Translate (fast race up to 2.5s so subtitles appear immediately)
+    const subTarget = run.subtitleLang || 'en-IN'
+    if (run.live && (/[^\x00-\x7F]/.test(text) || subTarget !== 'en-IN')) {
+      const subPromise = sarvam.translateText(text, subTarget, 'auto', run.signal).then(tr => {
+        if (tr.text && tr.text.trim().toLowerCase() !== text.trim().toLowerCase()) {
+          turn.translation = tr
+          run.usedModels.add(tr.model || 'mayura:v1')
+        }
+      }).catch(()=>{})
+      await Promise.race([subPromise, new Promise(r => setTimeout(r, 2500))])
+    }
+    if (run.live && !active.includes(c.stage)) await analyze(c,run.brief,run)
   } finally {
     delete c.controller
   }
@@ -139,29 +272,81 @@ async function route(req,res) {
   res.setHeader('Content-Security-Policy',"default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'")
   const url=new URL(req.url,'http://localhost')
   const path=url.pathname==='/'?'/index.html':url.pathname
-  function send(data,type='application/json') {
-    res.setHeader('Content-Type',type+'; charset=utf-8')
+  function send(data,type='application/json',extraHeaders={}) {
+    for (const [k,v] of Object.entries(extraHeaders)) res.setHeader(k,v)
+    res.setHeader('Content-Type',type.startsWith('audio/')||type==='image/png'?type:type+'; charset=utf-8')
     res.end(Buffer.isBuffer(data)?data:JSON.stringify(data))
   }
-  if (files.has(path)) return send(files.get(path),path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':'text/html')
+  if (callbackPort && req.socket.localPort===callbackPort && !path.startsWith('/voice/')) {
+    res.writeHead(404)
+    return res.end()
+  }
+  if (path==='/health' && req.method==='GET') {
+    return send({ok:true,service:'munim',configured:sarvam.configured(),uptimeSec:Math.round(process.uptime())})
+  }
+  if (files.has(path)) return send(files.get(path),staticMime(path),path==='/sw.js'?{'Cache-Control':'no-cache'}:{})
   if (path==='/voice/record_quote' || path==='/voice/get_lowest_live_quote') {
     if (req.method!=='POST' || !hooks.authorized(req.headers.authorization)) {
       res.writeHead(401)
       return res.end()
     }
-    if (req.headers['content-type']?.split(';')[0]!=='application/json') throw Error('Expected JSON.')
+    if (req.headers['content-type']?.split(';')[0]?.trim().toLowerCase()!=='application/json') throw Error('Expected JSON.')
     return send(hooks.handleTool(path.slice(7),await bodyOf(req)))
   }
-  if (path==='/config') return send({configured:sarvam.configured(),phoneCount:hooks.ready() ? voice.settings()?.numbers.length||0 : 0,today:todayIST()})
+  if (path==='/config') {
+    const {missing,config}=phoneSetup()
+    return send({
+      configured:sarvam.configured(),
+      today:todayIST(),
+      models:sarvam.TOKEN_FACTORY_MODELS,
+      phone:{
+        missing,contacts:voice.contacts(config),cooldown:Math.max(0,lastCampaign+600000-Date.now())
+      }
+    })
+  }
   if (req.method!=='POST' || req.headers['x-munim']!=='browser') throw Error('Invalid request.')
   const data=await bodyOf(req)
+  if (path==='/phone/check' || path==='/start' && data.phone===true) {
+    const allowedHost = sarvam.setting('PUBLIC_HOST')
+    const hostOk = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(req.headers.host) || (allowedHost && req.headers.host === allowedHost)
+    if (!hostOk || req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin')
+      throw Error('Start phone tests from the local dashboard only.')
+    if (path==='/phone/check') return send(await voice.check(requirePhone()))
+  }
+  if (path==='/transcribe') {
+    if (!data.audio) throw Error('Please send a voice clip.')
+    const lang=url.searchParams.get('lang')||'unknown'
+    return send(await sarvam.transcribeRequest(data.audio,lang,data.mimeType))
+  }
   if (path==='/brief') {
-    if (data.audio) return send(await sarvam.dictate(data.audio,todayIST()))
+    if (data.audio) {
+      const lang=url.searchParams.get('lang')||'unknown'
+      return send(await sarvam.dictate(data.audio,todayIST(),lang,data.mimeType))
+    }
     const text=data.text
-    if (typeof text!=='string'||!text.trim()||text.length>600) throw Error('Please give a short service brief.')
+    if (typeof text!=='string'||!text.trim()||text.length>1000) throw Error('Keep the transcript under 1,000 characters.')
     return send({text,fields:await sarvam.brief(text,todayIST())})
   }
-  if (path==='/start') return send(await start(data.brief,data.live===true,data.phone===true,data.approved===true))
+  if (path==='/document') {
+    if (!data.file) throw Error('Upload a PDF or image of a past bill or quote.')
+    const name=url.searchParams.get('name')||'bill.pdf'
+    const lang=url.searchParams.get('lang')||'indic'
+    return send(await sarvam.extractBillDocument(data.file,name,data.mimeType,lang))
+  }
+  if (path==='/voices/list') {
+    return send({voices:await sarvam.listClonedVoices()})
+  }
+  if (path==='/voices/create') {
+    if (!data.audio) throw Error('Record a 10–15 second voice sample first.')
+    const name=url.searchParams.get('name')||'Munim Buyer Voice'
+    const lang=url.searchParams.get('lang')||'en-IN'
+    return send(await sarvam.createClonedVoice(data.audio,name,lang,data.mimeType))
+  }
+  if (path==='/start') {
+    return send(await start(data.brief,data.live===true,data.phone===true,data.approved===true,data.contacts,{
+      advisorModel:data.advisorModel,voiceId:data.voiceId,anchor:data.anchor,usedModels:data.usedModels,subtitleLang:data.subtitleLang
+    }))
+  }
   const session=sessions.get(req.headers.authorization)
   if (!session) throw Error('Session expired. Start a new request.')
   const {run,call}=session
@@ -169,8 +354,36 @@ async function route(req,res) {
   if (path==='/state') return send(view(session))
   if (!call) {
     const selected=run.calls[data.id]
-    if (path==='/recording' && selected?.interaction) return send(await voice.recording(run,selected),'audio/wav')
-    if (run.phone && !['/audio','/delete'].includes(path)) throw Error('Manage phone campaigns in Voice Agents.')
+    if (path==='/translate') {
+      const target = data.target || run.subtitleLang || 'en-IN'
+      run.subtitleLang = target
+      const wantRoman = data.roman === true
+      const targets = selected ? [selected] : run.calls
+      await Promise.all(targets.flatMap(c => c.turns.filter(t => t.speaker !== 'Munim').map(async t => {
+        if (!t.translation || t.translation.targetLanguage !== target) {
+          const tr = await sarvam.translateText(t.text, target, 'auto', run.signal)
+          t.translation = tr
+          run.usedModels.add(tr.model || 'mayura:v1')
+        }
+        if (wantRoman && !t.roman) {
+          const src = t.translation?.sourceLanguage || 'hi-IN'
+          if (src !== 'en-IN') {
+            const rl = await sarvam.transliterateText(t.text, src, 'en-IN', run.signal).catch(()=>null)
+            if (rl) t.roman = rl.text
+          }
+        }
+      })))
+      return send(view(session))
+    }
+    if (path==='/advise') {
+      const model = sarvam.safeAdvisorModel(data.model || run.advisorModel || 'gemma4')
+      run.advisorModel = model
+      const snapshot = view(session)
+      run.advice = await sarvam.adviseQuotes(run.brief, snapshot.calls, run.anchor, model, run.signal)
+      run.usedModels.add(model === 'sarvam-105b' ? 'sarvam-105b' : 'token-factory')
+      return send(view(session))
+    }
+    if (run.phone && path!=='/delete') throw Error('Manage phone campaigns in Voice Agents.')
     if (path==='/stop') {
       for (const c of run.calls) {
         if (active.includes(c.stage)||c.stage==='invited') {
@@ -182,31 +395,63 @@ async function route(req,res) {
     else if (path==='/delete') {
       cleanup(run)
       return send({})
-    } else if (path==='/audio') {
-      const clip=selected?.turns[data.index]?.audio
-      if (!clip) throw Error('Recording unavailable.')
-      return send(clip,'audio/wav')
     } else throw Error('Unknown customer action.')
   } else if (path==='/join' && call.stage==='invited' && data.consent===true) {
     join(call,run.brief)
   } else if (path==='/leave' && ['invited',...active].includes(call.stage)) {
     call.controller?.abort()
     endCall(call,'Vendor declined')
+  } else if (path==='/share-price' && typeof data.allowed==='boolean') {
+    if (run.phone || run.brief.goal!=='bargain' || call.stage!=='quoted' || data.revision!==call.proof ||
+        eligibility(call,run.brief)) throw Error('This quote cannot be shared.')
+    call.sharePrice=data.allowed
   } else if (path==='/reply') {
     if (data.audio && !run.live) throw Error('Voice requires a live session.')
     await respond(run,call,{...data,index:data.audio?Number(url.searchParams.get('index')):data.index})
   } else if (path==='/speak' && run.live && active.includes(call.stage)) {
     const prompt=call.turns.at(-1)
     if (data.index!==call.turns.length-1) throw Error('Turn changed.')
-    prompt.audio ??= await sarvam.speak(prompt.text)
-    return send(prompt.audio,'audio/wav')
+    const speech = await sarvam.speak(prompt.text, undefined, { voiceId: run.voiceId, language: data.language || 'hi-IN' })
+    run.usedModels.add(run.voiceId ? 'content-studio' : 'bulbul:v3')
+    return send(speech,'audio/wav')
   } else if (path==='/decision' && typeof data.accept==='boolean') {
     decide(run,call,data.accept)
   } else throw Error('Action unavailable. Check the current conversation.')
   send(view(session))
 }
 
-http.createServer((req,res)=>route(req,res).catch(error=>{
-  res.writeHead(400,{'content-type':'application/json'})
-  res.end(JSON.stringify({error:error.message}))
-})).listen(port,'127.0.0.1',()=>console.log(`Munim · http://127.0.0.1:${port} · Sarvam ${sarvam.configured()?'configured':'key missing'}`))
+export function createServer() {
+  return http.createServer((req,res)=>route(req,res).catch(error=>{
+    if (res.headersSent) return res.end()
+    res.writeHead(400,{'content-type':'application/json; charset=utf-8'})
+    res.end(JSON.stringify({error:error.message}))
+  }))
+}
+
+export function startServer(listenPort=port, listenHost=host) {
+  const servers = []
+  if (callbackPort) {
+    if (callbackPort===listenPort) throw Error('Use a separate VOICE_CALLBACK_PORT for the tool ingress.')
+    const cb = createServer()
+    cb.listen(callbackPort,'127.0.0.1')
+    servers.push(cb)
+  }
+  const main = createServer()
+  main.listen(listenPort, listenHost, () => {
+    const addr = main.address()
+    const boundPort = typeof addr === 'object' && addr ? addr.port : listenPort
+    console.log(`Munim · http://${listenHost}:${boundPort} · Sarvam ${sarvam.configured()?'configured':'key missing'}`)
+  })
+  servers.push(main)
+  return { main, servers }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { servers } = startServer()
+  const shutdown = () => {
+    clearInterval(sweepTimer)
+    for (const srv of servers) srv.close()
+  }
+  process.on('SIGTERM', shutdown)
+  process.on('SIGINT', shutdown)
+}

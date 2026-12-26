@@ -1,0 +1,164 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createServer} from '../src/server.js'
+
+async function withServer(fn) {
+  const server = createServer()
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const { port } = server.address()
+  const base = `http://127.0.0.1:${port}`
+  try {
+    await fn(base)
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+  }
+}
+
+async function postJson(base, path, body = {}, token = '') {
+  const res = await fetch(base + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Munim': 'browser', ...(token ? { Authorization: token } : {}) },
+    body: JSON.stringify(body)
+  })
+  const data = await res.json()
+  return { status: res.status, data }
+}
+
+test('E2E HTTP flow: /health, /config, /start, /join, /reply, /book, /decision, /delete and no call recording', async () => {
+  await withServer(async (base) => {
+    const health = await (await fetch(base + '/health')).json()
+    assert.equal(health.ok, true)
+    assert.equal(health.service, 'munim')
+
+    const cfg = await (await fetch(base + '/config')).json()
+    assert.ok(Array.isArray(cfg.models) && cfg.models.length >= 4)
+
+    const tomorrow = new Date(Date.now() + 86400000 * 2).toISOString().slice(0, 10)
+    const started = await postJson(base, '/start', {
+      live: false,
+      phone: false,
+      brief: { request: '2 Split AC wet service', goal: 'bargain', persona: 'balanced', locality: 'Patna', date: tomorrow, start: '10:00', end: '13:00', target: 1500, ceiling: 2000 }
+    })
+    assert.equal(started.status, 200)
+    const owner = started.data.owner
+    assert.ok(owner)
+
+    const s1 = await postJson(base, '/state', {}, owner)
+    assert.equal(s1.data.calls.length, 3)
+    const vendorToken = s1.data.calls[0].token
+
+    // Confirm call recording endpoint is removed
+    const rec = await postJson(base, '/recording', { id: 0 }, owner)
+    assert.equal(rec.status, 400)
+
+    // Vendor joins and negotiates to ₹1,500
+    let v = await postJson(base, '/join', { consent: true }, vendorToken)
+    assert.equal(v.data.calls[0].stage, 'opening')
+
+    v = await postJson(base, '/reply', { index: 1, text: '1800 rupay', intent: 'offer', total: 1800 }, vendorToken)
+    assert.equal(v.data.calls[0].stage, 'probe')
+
+    v = await postJson(base, '/reply', { index: 3, slot:'10:30', text: '1500 final', intent: 'firm', total: 1500 }, vendorToken)
+    assert.equal(v.data.calls[0].stage, 'readback')
+
+    v = await postJson(base, '/reply', { index: 5, text: 'हाँ', intent: 'yes', total: 0 }, vendorToken)
+    assert.equal(v.data.calls[0].stage, 'quoted')
+    const revision = v.data.calls[0].proof
+
+    // Customer books and vendor accepts
+    const booked = await postJson(base, '/book', { id: 0, revision }, owner)
+    assert.equal(booked.data.booking.status, 'pending')
+    assert.equal(booked.data.booking.date, tomorrow)
+    assert.equal(booked.data.booking.slot, '10:30')
+
+    const decided = await postJson(base, '/decision', { accept: true }, vendorToken)
+    assert.equal(decided.data.booking.status, 'confirmed')
+
+    // Clean up session
+    const deleted = await postJson(base, '/delete', {}, owner)
+    assert.equal(deleted.status, 200)
+  })
+})
+
+test('PWA assets: manifest, service worker, and icons are served with valid headers', async () => {
+  await withServer(async (base) => {
+    const htmlRes = await fetch(base + '/')
+    const html = await htmlRes.text()
+    assert.equal(htmlRes.status, 200)
+    assert.match(html, /rel="manifest" href="\/manifest\.webmanifest"/)
+    assert.match(html, /name="theme-color" content="#076752"/)
+
+    const manifestRes = await fetch(base + '/manifest.webmanifest')
+    assert.equal(manifestRes.status, 200)
+    assert.match(manifestRes.headers.get('content-type') || '', /application\/manifest\+json/i)
+    const manifest = await manifestRes.json()
+    assert.equal(manifest.display, 'standalone')
+    assert.equal(manifest.start_url, '/')
+    assert.ok(manifest.icons.some(i => i.sizes === '192x192' && i.type === 'image/png'))
+    assert.ok(manifest.icons.some(i => i.sizes === '512x512' && i.purpose === 'maskable'))
+
+    const swRes = await fetch(base + '/sw.js')
+    assert.equal(swRes.status, 200)
+    assert.match(swRes.headers.get('content-type') || '', /text\/javascript/i)
+    assert.equal(swRes.headers.get('cache-control'), 'no-cache')
+    assert.match(await swRes.text(), /munim-shell-v3/)
+
+    for (const iconPath of ['/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png']) {
+      const iconRes = await fetch(base + iconPath)
+      assert.equal(iconRes.status, 200, `${iconPath} should return 200`)
+      assert.equal(iconRes.headers.get('content-type'), 'image/png')
+      const bytes = new Uint8Array(await iconRes.arrayBuffer())
+      assert.deepEqual(Array.from(bytes.slice(0, 4)), [0x89, 0x50, 0x4e, 0x47], `${iconPath} should be a valid PNG`)
+    }
+
+    const svgRes = await fetch(base + '/icon.svg')
+    assert.equal(svgRes.status, 200)
+    assert.match(svgRes.headers.get('content-type') || '', /image\/svg\+xml/i)
+  })
+})
+
+test('only explicit vendor permission on a current quote enables anonymous leverage',async()=>{
+  await withServer(async(base)=>{
+    const {data:{owner}}=await postJson(base,'/start',{brief:{request:'50 chairs',goal:'bargain'}})
+    const rooms=(await postJson(base,'/state',{},owner)).data.calls
+    const [one,two,three]=rooms.map(c=>c.token)
+    async function price(token,total,firm) {
+      let s=await postJson(base,'/join',{consent:true},token)
+      for (const [intent,value,text] of [[firm?'firm':'offer',total,String(total)],['yes',0,'yes']]) {
+        s=await postJson(base,'/reply',{index:s.data.calls[0].turns.length,intent,total:value,text},token)
+      }
+      return s.data.calls[0]
+    }
+    const opening=await price(one,1600,true)
+    const quoted=(await postJson(base,'/reply',{index:opening.turns.length,intent:'yes',total:0,text:'yes'},one)).data.calls[0]
+    assert.equal(quoted.stage,'quoted')
+    assert.equal(quoted.sharePrice,false)
+    assert.doesNotMatch((await price(two,2200,false)).turns.at(-1).text,/1600/)
+    const allow={allowed:true,revision:quoted.proof}
+    assert.equal((await postJson(base,'/share-price',allow,owner)).status,400)
+    assert.equal((await postJson(base,'/share-price',{...allow,revision:0},one)).status,400)
+    assert.equal((await postJson(base,'/share-price',allow,one)).status,200)
+    assert.match((await price(three,2250,false)).turns.at(-1).text,/1600/)
+    assert.equal((await postJson(base,'/share-price',{...allow,allowed:false},one)).data.calls[0].sharePrice,false)
+    await postJson(base,'/delete',{},owner)
+  })
+})
+
+test('All 12 Indian locale files have 100% key parity, non-empty values, and intact placeholders', async () => {
+  const {localeFiles} = await import('../public/languages.js')
+  const {readFileSync} = await import('node:fs')
+  assert.equal(localeFiles.length, 12)
+  const dicts = localeFiles.map(f => ({
+    file: f,
+    data: JSON.parse(readFileSync(new URL('../public/' + f, import.meta.url), 'utf8'))
+  }))
+  const allKeys = new Set(dicts.flatMap(d => Object.keys(d.data)))
+  for (const {file, data} of dicts) {
+    assert.equal(Object.keys(data).length, allKeys.size, `${file} should have all ${allKeys.size} keys`)
+    for (const [k, v] of Object.entries(data)) {
+      assert.equal(typeof v, 'string', `${file} key "${k}" must be a string`)
+      assert.ok(v.trim().length > 0, `${file} key "${k}" must not be empty`)
+      if (k.includes('{0}')) assert.ok(v.includes('{0}'), `${file} key "${k}" lost {0} placeholder`)
+    }
+  }
+})

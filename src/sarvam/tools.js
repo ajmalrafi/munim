@@ -1,3 +1,4 @@
+import {deadline,maxPrice} from '../quotes/policy.js'
 // Single-process demo. Only a validated, server-bound dial reference selects a job.
 import {timingSafeEqual} from 'node:crypto'
 import {setting} from './models.js'
@@ -10,14 +11,18 @@ export function unregister(run) {
   for (const c of run.calls) attempts.delete(c.remoteId)
 }
 
-// Load at startup so the call path never reads .env from disk.
-const secret=setting('VOICE_TOOL_SECRET')
+let cachedSecret=setting('VOICE_TOOL_SECRET')
+function activeSecret() {
+  if ((cachedSecret?.length||0)<32) cachedSecret=setting('VOICE_TOOL_SECRET')
+  return cachedSecret
+}
 export function ready() {
-  return (secret?.length||0)>=32
+  return (activeSecret()?.length||0)>=32
 }
 
 export function authorized(header) {
-  if (!ready() || typeof header!=='string') return false
+  const secret=activeSecret()
+  if ((secret?.length||0)<32 || typeof header!=='string') return false
   const expected=Buffer.from('Bearer '+secret)
   const supplied=Buffer.from(header)
   return expected.length===supplied.length && timingSafeEqual(expected,supplied)
@@ -41,10 +46,10 @@ function eligiblePeer(run,call,now) {
 function counter(run,call,now) {
   const q=call.liveQuote
   if (q.phase!=='priced' || q.firm || q.rounds>=2 ||
-      run.brief.target && q.amount<=run.brief.target) return answer('readback',q.revision)
+      run.brief.goal==='quote' || run.brief.target && q.amount<=run.brief.target) return answer('readback',q.revision)
   if (q.rounds===1) return answer('ask_best',q.revision)
   const peer=eligiblePeer(run,call,now)
-  if (peer<q.amount) return answer('match',q.revision,peer)
+  if (peer<q.amount && (!run.brief.ceiling || peer<=run.brief.ceiling)) return answer('match',q.revision,peer)
   const target=run.brief.target
   return target && target<q.amount ? answer('ask_target',q.revision,target) : answer('ask_best',q.revision)
 }
@@ -56,8 +61,8 @@ export function handleTool(name,input,now=Date.now()) {
   if (!entry || typeof input.interaction_id!=='string' || !input.interaction_id.trim() ||
       input.interaction_id.length>200 || !Number.isInteger(input.revision)) return stop
   const {run,call}=entry
-  if (run.signal.aborted || call.stage!=='dialing' || call.reviewStatus ||
-      now>=Date.parse(run.brief.date+'T'+run.brief.start+':00+05:30')) return stop
+  if (run.brief.goal==='availability' || run.signal.aborted || call.stage!=='dialing' || call.reviewStatus ||
+      now>=deadline(run.brief)) return stop
   const bound=['dial_ref','interaction_id','revision']
   const keys=name==='record_quote'?[...bound,'event','amount_inr','slot_ist','firm','share_price']:bound
   if (!['record_quote','get_lowest_live_quote'].includes(name) ||
@@ -84,11 +89,11 @@ export function handleTool(name,input,now=Date.now()) {
     return stop
   }
   if (input.revision!==q.revision || q.revision>=7 || ['void','opt_out','confirmed'].includes(q.phase)
-    || !Number.isInteger(amount) || amount<1 || amount>100000 || typeof firm!=='boolean' ||
+    || !Number.isInteger(amount) || amount<1 || amount>maxPrice || typeof firm!=='boolean' ||
     typeof share!=='boolean' || typeof slot!=='string') return stop
   const b=run.brief
-  const validSlot=/^([01]\d|2[0-3]):[0-5]\d$/.test(slot) && slot>=b.start && slot<b.end &&
-    now<Date.parse(b.date+'T'+slot+':00+05:30')
+  const validSlot=!b.start ? slot==='' : /^([01]\d|2[0-3]):[0-5]\d$/.test(slot) && slot>=b.start && slot<b.end &&
+    now<deadline(b,slot)
   let action
   if (event==='opening' && q.phase==='new' && slot==='' && !share) {
     q.opening=amount
@@ -97,17 +102,23 @@ export function handleTool(name,input,now=Date.now()) {
     call.progress='Checking fees'
   } else if (event==='all_in' && !share && validSlot &&
       (q.phase==='opening' || q.phase==='priced' && q.decision && q.decision.action!=='readback')) {
-    if (q.phase==='priced' && (q.slot!==slot || !firm && amount===q.amount)) return stop
+    if (q.phase==='priced' && (q.slot!==slot || !firm && amount>=q.amount)) return stop
     q.baseline??=amount
     q.slot=slot
     q.amount=amount
     q.firm=firm || q.firm===true
     delete q.decision
-    action=q.firm || q.rounds>=2 || b.target && amount<=b.target ? 'readback' : 'compare'
+    action=b.goal==='quote' || q.firm || q.rounds>=2 || b.target && amount<=b.target ? 'readback' : 'compare'
+    if (action==='readback' && b.ceiling && amount>b.ceiling) {
+      q.phase='over_limit'
+      call.progress='Above your limit'
+      return stop
+    }
     call.progress=action==='compare'?'Negotiating':'Checking terms'
   } else if (event==='confirmed' && q.phase==='priced' && q.slot===slot && amount===q.amount &&
-      (q.result.action==='readback' || q.decision)) {
-    q.until=Math.min(now+1800000,Date.parse(b.date+'T'+slot+':00+05:30'))
+      (!b.ceiling || amount<=b.ceiling) &&
+      (q.result.action==='readback' || q.decision?.action==='readback')) {
+    q.until=Math.min(now+1800000,deadline(b,slot))
     q.permitted=share
     action='finish'
     call.progress='Agreed · awaiting transcript'

@@ -62,13 +62,13 @@
                   "amount_inr": {
                     "type": "integer",
                     "minimum": 0,
-                    "maximum": 100000,
+                    "maximum": 100000000,
                     "description": "Vendor whole-job INR. Use 0 only for void or opt_out."
                   },
                   "slot_ist": {
                     "type": "string",
                     "pattern": "^$|^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
-                    "description": "HH:MM India time on service date. Empty for opening, void, opt_out."
+                    "description": "HH:MM India time on service date. Empty for opening, void, opt_out, or requests without a time window."
                   },
                   "firm": {
                     "type": "boolean",
@@ -207,7 +207,7 @@
           "amount_inr": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 100000
+            "maximum": 100000000
           }
         }
       }

@@ -1,0 +1,45 @@
+name: CI — Test & Verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Secret scan
+        run: npm run check:secrets
+
+      - name: Syntax check & full test suite (P0, P1, Recorder, E2E)
+        run: npm run test:ci
+      - uses: ./.github/actions/browser-test
+        if: matrix.node-version == 22
+
+  docker-verify:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build production Docker image
+        run: docker build -t munim:ci .
+
+      - name: Smoke-test container /health endpoint
+        run: |
+          docker run -d --name munim-ci -p 4173:4173 munim:ci
+          sleep 2
+          curl -fsS http://127.0.0.1:4173/health
+          docker rm -f munim-ci

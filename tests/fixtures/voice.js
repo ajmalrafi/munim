@@ -19,13 +19,12 @@ audio.writeUInt32LE(audio.length-44,40)
 globalThis.fetch=async (url,{body})=>{
   const path=new URL(url).pathname
   if (path==='/speech-to-text' || path==='/v2/dictate') {
+    assert.equal(body.get('language_code'),path==='/v2/dictate'?'auto':'unknown')
     const wav=Buffer.from(await body.get('file').arrayBuffer())
     assert.equal(wav.toString('ascii',0,4),'RIFF')
     assert.equal(wav.readUInt32LE(24),16000)
-    if (path==='/v2/dictate') {
-      const fields={locality:'Pune',date:'2099-12-28',start:'10:00',end:'13:00',
-        target:900,ceiling:1200,units:1,gasCheck:false,clarification:''}
-      return Response.json({text:'Pune AC service',output:{text:JSON.stringify(fields)}})
+    if (body.get('file').name==='brief.wav') {
+      return Response.json({transcript:'எனக்கு ஐம்பது நாற்காலிகளுக்கு மொத்த விலை வேண்டும்'})
     }
     return Response.json({transcript:'एक हज़ार रुपये final'})
   }
@@ -36,8 +35,14 @@ globalThis.fetch=async (url,{body})=>{
   }
   assert.equal(path,'/v2/chat/completions')
   const input=JSON.parse(data.messages.at(-1).content)
-  const facts=Array.isArray(input) ?
-    {initial:1000,final:1000,confirmed:true,dropTurn:-1,earliestSlot:'10:30',
+  if (typeof input==='string') {
+    assert.ok(input.includes('நாற்காலி'))
+    const fields={request:'Wholesale quotation for 50 chairs',goal:'quote',locality:'',date:'',start:'',end:'',
+      target:0,ceiling:0,clarification:'',timingEvidence:'',priceEvidence:''}
+    return Response.json({choices:[{message:{content:JSON.stringify(fields)}}]})
+  }
+  const facts=Array.isArray(input)||input.dialogue ?
+    {initial:1000,final:1000,confirmed:true,acceptTurn:5,dropTurn:-1,earliestSlot:'10:30',
       visiting:0,gst:0,parts:0,other:0,voicemail:false} :
     {intent:input.reply==='हाँ'?'yes':'firm',total:input.reply==='हाँ'?0:1000,
       uncertain:false,fee:'none',feeAmount:0,slot:'10:30'}

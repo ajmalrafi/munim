@@ -1,99 +1,282 @@
-"""Optional local smoke test. Starts a temporary server and uses Python Playwright."""
-import atexit
+"""Run with npm run test:browser. No real microphone, calls or Sarvam traffic."""
 import os
-from pathlib import Path
 import re
 import subprocess
-from playwright.sync_api import sync_playwright, expect
+from datetime import date, timedelta
+from pathlib import Path
 
-root = Path(__file__).resolve().parents[1]
-server = subprocess.Popen(["node","--import","./tests/fixtures/voice.js","src/server.js"],cwd=root,
-    env={**os.environ,"PORT":"4174","SARVAM_API_KEY":"test-only"},stdout=subprocess.PIPE)
-atexit.register(server.terminate)
-assert b"4174" in server.stdout.readline()
+from playwright.sync_api import expect, sync_playwright
 
-with sync_playwright() as p:
-    browser = p.chromium.launch(channel="msedge",headless=True,args=["--use-fake-device-for-media-stream"])
-    context = browser.new_context(permissions=["microphone"])
-    errors = []
-    owner = context.new_page()
-    owner.on("pageerror",lambda e: errors.append(e))
-    owner.goto("http://127.0.0.1:4174")
-    def record(page, selector):
-        page.bring_to_front()
-        mic=page.locator(selector)
-        mic.click()
-        expect(mic).to_have_class(re.compile("recording"))
-        page.wait_for_timeout(1400)
-        mic.click()
-        expect(mic).to_be_enabled(timeout=12000)
-        assert not page.locator("#error").is_visible(), page.locator("#error").inner_text()
-    record(owner,"#dictate")
-    expect(owner.locator('[name="locality"]')).to_have_value("Pune")
-    owner.reload()
-    owner.locator("#mode").select_option("practice")
-    owner.locator("#start").click()
-    links = owner.locator("article a")
-    expect(links).to_have_count(3)
-    rooms = [context.new_page() for _ in range(3)]
-    for index, room in enumerate(rooms):
-        room.on("pageerror",lambda e: errors.append(e))
-        room.goto(links.nth(index).evaluate("e => e.href"))
-        room.locator('[data-action="join"]').click()
-    def quote(room, amount, firm=False):
-        room.locator('[name="total"]').fill(str(amount))
-        room.locator('[name="firm"]').set_checked(firm)
-        room.get_by_text("Offer total",exact=True).click()
-    openings = [1300,1150,1500]
-    for room, amount in zip(rooms,openings):
-        quote(room,amount)
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def record(page, selector):
+    page.bring_to_front()
+    mic = page.locator(selector)
+    mic.click()
+    expect(mic).to_have_class(re.compile("recording"))
+    page.wait_for_timeout(1400)  # Collect a usable synthetic audio sample.
+    mic.click()
+    expect(mic).to_be_enabled(timeout=12000)
+    expect(page.locator("#error")).to_be_hidden()
+
+
+def reconnect(page, selector, draft):
+    page.fill(selector, draft)
+    status = page.locator("#status")
+    before = status.inner_text()
+    page.context.set_offline(True)
+    expect(status).to_have_text("Offline")
+    page.context.set_offline(False)
+    expect(status).to_have_text(before)
+    expect(page.locator("#error")).to_be_hidden()
+    expect(page.locator(selector)).to_have_value(draft)
+
+
+def navigation(page, base):
+    page.goto(base)
+    expect(page.locator("#setup")).to_be_visible()
+    page.evaluate("navigator.serviceWorker.ready.then(() => true)")
+    reconnect(page, "#request", "Keep this draft")
+    page.click(".scrollCue")
+    expect(page).to_have_url(base + "#sarvamJourney")
+    expect(page.locator("#setup")).to_be_visible()
+    for i in range(1, 11):
+        target = f"#svc-{i:02}"
+        page.click(f'.cinemaDot[href="{target}"]')
+        expect(page).to_have_url(base + target)
+        expect(page.locator("#cinemaCounter")).to_have_text(f"{i:02} / 10")
+        expect(page.locator(".cinemaDot.is-active")).to_have_attribute("href", target)
+        expect(page.locator(target)).to_be_in_viewport()
+    assert page.eval_on_selector("#cinemaProgressFill", "e => parseFloat(e.style.width)") > 80
+    page.go_back()
+    expect(page).to_have_url(base + "#svc-09")
+    page.go_forward()
+    expect(page.locator("#request")).to_have_value("Keep this draft")
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(base + "#svc-06")
+    page.reload()
+    expect(page.locator("#cinemaCounter")).to_have_text("06 / 10")
+    expect(page.locator("#svc-06 .reveal").first).to_be_in_viewport()
+    page.set_viewport_size({"width": 360, "height": 800})
+    languages = page.locator("#pageLanguage option").evaluate_all("l => l.map(e => e.value)")
+    assert len(languages) == 13
+    placeholder = page.locator("#request").get_attribute("placeholder")
+    page.fill("#request", "50 chairs")
+    for lang in languages + ["en"]:
+        page.select_option("#pageLanguage", lang)
+        expect(page.locator("html")).to_have_attribute("lang", lang)
+        if lang != "en":
+            expect(page.locator(".welcome em")).not_to_have_text("Compare offers.")
+            expect(page.locator("#request")).not_to_have_attribute("placeholder", placeholder)
+        expect(page.locator("#request")).to_have_value("50 chairs")
+        assert "```" not in page.locator(".brand").inner_text()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), lang
+    print("PASS navigation, history, reduced motion, offline recovery and 13 languages")
+
+
+def workspace(page):
+    page.goto(page.url.split("#")[0])
+    page.reload()
+    page.click("#guideButton")
+    expect(page.locator("#guide")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#guideButton")).to_be_focused()
+    page.click("#start")
+    expect(page.locator("#requestError")).to_be_visible()
+    expect(page.locator("#request")).to_be_focused()
+    page.fill("#request", "Chairs")
+    expect(page.locator("#count")).to_have_text("6 / 600")
+    expect(page.locator("#requestError")).to_be_hidden()
+    page.focus("[name=goal][value=bargain]")
+    page.keyboard.press("ArrowRight")
+    expect(page.locator("[name=goal][value=quote]")).to_be_checked()
+    expect(page.locator("[name=persona]")).to_be_hidden()
+    page.click("#extras summary")
+    expect(page.locator("[name=target]")).to_be_hidden()
+    expect(page.locator("[name=ceiling]")).to_be_visible()
+    page.check("[name=goal][value=availability]")
+    expect(page.locator("[name=ceiling]")).to_be_hidden()
+    expect(page.locator("#bookingHint")).to_be_hidden()
+    page.select_option("#mode", "phone")
+    expect(page.locator("#brief .board")).to_be_visible()
+    expect(page.locator("#start")).to_be_disabled()
+    page.select_option("#mode", "practice")
+    expect(page.locator("#start")).to_be_enabled()
+    expect(page.locator("#request")).to_have_value("Chairs")
+    page.check("[name=goal][value=bargain]")
+    for width in [320, 375, 768, 1024, 1440, 375]:
+        page.set_viewport_size({"width": width, "height": 810})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+        assert page.eval_on_selector("#start", "e => e.getBoundingClientRect().height >= 44")
+    page.click("#extras summary")
+    print("PASS mobile form, guide, keyboard, validation, contact modes and conditional fields")
+
+
+def join(owner, index=0):
+    link = owner.locator("#room article a").nth(index)
+    room = owner.context.new_page()
+    room.goto(link.evaluate("el => el.href"))
+    room.click('[data-action="join"]')
+    expect(room.locator("#reply")).to_be_visible()
+    return room
+
+
+def offer(room, amount, firm=False):
+    room.fill("[name=total]", str(amount))
+    room.locator("[name=firm]").set_checked(firm)
+    with room.expect_response("**/reply"):
+        room.click("#reply .primary")
+    if not firm:
+        expect(room.locator("[name=total]")).to_have_value("")
+
+
+def clear(owner, rooms):
+    owner.bring_to_front()
+    owner.click('[data-action="delete"]')
+    expect(owner.locator("#setup")).to_be_visible()
+    for room in rooms:
+        expect(room.locator("#error")).to_contain_text("Session expired")
+        room.close()
+
+
+def bookings(owner):
+    owner.select_option("#mode", "practice")
+    owner.fill("#request", "2 split ACs")
+    owner.check("[name=goal][value=bargain]")
+    owner.click("#extras summary")
+    day = str(date.today() + timedelta(days=2))
+    for key, value in dict(date=day, start="10:00", end="13:00", ceiling="2000").items():
+        owner.fill(f"[name={key}]", value)
+    owner.click("#start")
+    expect(owner.locator("#room article a")).to_have_count(3)
+    rooms = [join(owner, i) for i in range(3)]
+    reconnect(rooms[0], "[name=total]", "1800")
+    for room, amount in zip(rooms, [1800, 1750, 2400]):
+        offer(room, amount)
     expect(owner.locator("article .pulse")).to_have_count(3)
-    # Confirm the first two all-in totals after Munim asks about extra fees.
-    for room, amount in zip(rooms[:2],openings):
-        quote(room,amount)
-    rooms[2].get_by_text("Travel extra").click()
-    expect(rooms[2].locator(".chat")).to_contain_text("साफ़")
-    for room,amount in zip(rooms,[1050,1100,1250]):
-        quote(room,amount,True)
-        room.locator('[data-action="yes"]').click()
-    expect(owner.locator(".saving")).to_contain_text("₹250")
-    expect(owner.locator(".saving")).to_contain_text("₹100")
+    for room, amount, slot in zip(rooms, [1500, 1600, 2200], ["10:30", "11:15", "12:00"]):
+        offer(room, amount, True)
+        room.fill("[name=slot]", slot)
+        room.click("#reply .primary")
+        room.click("[data-action=yes]")
+    expect(owner.locator(".saving")).to_contain_text("₹300")
+    owner.click("[data-action=results]")
+    expect(owner.locator(".quotes")).to_be_in_viewport()
+    expect(owner.locator(".quotes")).to_be_focused()
     expect(owner.locator(".quote").last).to_contain_text("Above your limit")
-    owner.locator('[data-action="proof"]').first.click()
-    expect(owner.locator("#d0")).to_have_attribute("open","")
-    owner.locator('[data-action="book"]').first.click()
-    expect(owner.locator(".receipt")).to_contain_text("Waiting")
-    rooms[0].locator('[data-action="reject"]').click()
-    expect(owner.locator(".receipt")).to_contain_text("declined")
-    owner.locator('[data-action="book"]').first.click()
-    rooms[1].locator('[data-action="accept"]').click()
-    expect(owner.locator(".receipt")).to_contain_text("confirmed")
-    expect(owner.locator('[data-action="book"]')).to_have_count(0)
-    owner.set_viewport_size({"width":375,"height":810})
+    owner.locator("[data-action=proof]").first.click()
+    expect(owner.locator("#d0")).to_have_attribute("open", "")
+    owner.locator("[data-action=book]").first.click()
+    receipt = owner.locator(".receipt")
+    expect(receipt).to_contain_text(day + " 10:30 IST")
+    expect(rooms[0].locator(".receipt")).to_contain_text(day + " 10:30 IST")
+    rooms[0].click("[data-action=reject]")
+    expect(receipt).to_contain_text("declined")
+    expect(receipt).to_contain_text(day + " 10:30 IST")
+    owner.locator("[data-action=book]").first.click()
+    rooms[1].click("[data-action=accept]")
+    expect(receipt).to_contain_text("Booking confirmed")
+    expect(receipt).to_contain_text(day + " 11:15 IST")
+    expect(owner.locator("[data-action=book]")).to_have_count(0)
     assert owner.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    owner.on("dialog",lambda d:d.accept())
-    owner.locator('[data-action="delete"]').click()
-    expect(owner.locator("#setup")).to_be_visible()
-    assert not errors, errors
-    print("PASS: 3 concurrent rooms, clarifications, pricing, proof, declined and confirmed booking, mobile width, cleanup")
+    clear(owner, rooms)
+    print("PASS three vendors, ceiling, proof, rejection, rebooking, receipt and cleanup")
 
-    owner.set_viewport_size({"width":1280,"height":900})
-    owner.locator("#mode").select_option("live")
-    owner.locator("#start").click()
-    room = rooms[0]
-    room.goto(links.first.evaluate("e => e.href"))
-    room.locator('[data-action="join"]').click()
-    expect(room.locator(".chat")).to_be_visible()
-    record(room,"#mic")
+
+def availability(owner):
+    owner.select_option("#mode", "practice")
+    owner.fill("#request", "Check chair stock")
+    owner.check("[name=goal][value=availability]")
+    owner.click("#start")
+    room = join(owner)
+    room.fill("[name=details]", "12 units in stock")
+    room.click("#reply .primary")
+    expect(owner.locator(".quotes")).to_contain_text("12 units in stock")
+    owner.bring_to_front()
+    owner.click("[data-action=cowork]")
+    expect(owner.locator("[data-action=cowork]")).to_contain_text("Copied")
+    brief = owner.evaluate("navigator.clipboard.readText()")
+    assert "Vendor A: Available · 12 units in stock" in brief, brief
+    assert "Vendor B: Awaiting reply" in brief and "confirmation" not in brief
+    clear(owner, [room])
+    print("PASS availability and Cowork clipboard")
+
+
+def document(owner):
+    owner.select_option("#mode", "live")
+    owner.click("#sarvamOpts summary")
+    owner.route("**/document?*", lambda route: route.fulfill(json={"extracted": {
+        "vendor_name": "Sample Office Supplies", "item_summary": "Office chair, Desk lamp",
+        "total_amount_inr": 2950, "taxes_or_fees_inr": 450,
+        "line_items": [{"name": "Office chair", "quantity": "2", "price_inr": 1000},
+                       {"name": "Desk lamp", "quantity": "1", "price_inr": 500}]
+    }}))
+    owner.set_input_files("#billFile", {"name": "sample.pdf", "mimeType": "application/pdf",
+                                       "buffer": b"simulated file"})
+    expect(owner.locator("#billPreview")).to_contain_text("₹2,950")
+    expect(owner.locator("#request")).to_have_value("Quote for 2 × Office chair, 1 × Desk lamp")
+    expect(owner.locator("[name=target]")).to_have_value("2655")
+    owner.click("#clearBill")
+    expect(owner.locator("#request")).to_have_value("")
+    expect(owner.locator("[name=target]")).to_have_value("")
+    owner.unroute("**/document?*")
+    print("PASS invoice line quantities, budget default and clearing the bill")
+
+
+def voice(owner):
+    owner.select_option("#mode", "live")
+    record(owner, "#dictate")
+    expect(owner.locator("#request")).to_have_value("Wholesale quotation for 50 chairs")
+    owner.click("#start")
+    room = join(owner)
+    record(room, "#mic")
     expect(room.locator(".chat")).to_contain_text("1000")
-    room.locator('[name="reply"]').fill("हाँ")
-    room.get_by_text("Send reply",exact=True).click()
-    room.locator('[data-action="yes"]').click()
+    room.fill("[name=reply]", "हाँ")
+    room.click("#reply button:not([type])")
+    room.click("[data-action=yes]")
     expect(owner.locator(".saving")).to_contain_text("₹1,000")
-    owner.locator('[data-action="proof"]').click()
-    expect(owner.locator('#d0 [data-action="audio"]')).to_have_count(4)
-    owner.locator('[data-action="delete"]').click()
-    expect(owner.locator("#setup")).to_be_visible()
-    assert not errors, errors
-    print("PASS: synthetic browser microphone, WAV, stub STT/chat/TTS, playback controls")
-    browser.close()
+    expect(owner.locator("[data-action=book]")).to_have_count(0)
+    clear(owner, [room])
+    print("PASS simulated microphone, speech transcription, unscheduled quote")
+
+
+def run(base):
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context(permissions=["clipboard-read", "clipboard-write"])
+        # Supply a deterministic stream without an audio device or microphone access.
+        context.add_init_script("""if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => {
+            const audio = new AudioContext()
+            const source = audio.createOscillator()
+            const output = audio.createMediaStreamDestination()
+            source.connect(output)
+            source.start()
+            await audio.resume()
+            const track = output.stream.getAudioTracks()[0]
+            const stop = track.stop.bind(track)
+            track.stop = () => { stop(); source.stop(); audio.close() }
+            return output.stream
+        }""")
+        context.set_default_timeout(8000)
+        errors = []
+        context.on("weberror", lambda event: errors.append(str(event.error)))
+        owner = context.new_page()
+        owner.on("dialog", lambda dialog: dialog.accept())
+        for test in [lambda page: navigation(page, base), workspace, bookings, availability, document, voice]:
+            test(owner)
+            assert not errors, errors
+        browser.close()
+
+
+if __name__ == "__main__":
+    env = dict(os.environ, HOST="127.0.0.1", PORT="0", VOICE_CALLBACK_PORT="0",
+               SARVAM_API_KEY="test-only")
+    with subprocess.Popen(["node", "--import", "./tests/fixtures/voice.js", "src/server.js"],
+                          cwd=ROOT, env=env, stdout=subprocess.PIPE) as server:
+        try:
+            address = re.search(rb"http://127\.0\.0\.1:\d+", server.stdout.readline())
+            assert address, "Server failed to start"
+            run(address.group().decode() + "/")
+        finally:
+            server.terminate()

@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: munim-sarvam
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: 4173
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: VOICE_ORG
+        sync: false
+      - key: VOICE_WORKSPACE
+        sync: false
+      - key: VOICE_KEY
+        sync: false
+      - key: VOICE_AGENT
+        sync: false
+      - key: VOICE_CAMPAIGN
+        sync: false
+      - key: VOICE_TOOL_SECRET
+        sync: false
+      - key: VOICE_TEST_NUMBERS
+        sync: false

@@ -3,57 +3,572 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Munim · AC servicing</title>
+<meta name="theme-color" content="#076752">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Munim">
+<title>Munim · Voice vendor enquiries</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
 </head>
 <body>
 <header><nav>
   <a class="brand" href="/"><span class="logo"><i></i><i></i><i></i><i></i><i></i></span>Munim</a>
-  <div class="navright"><span class="demo">Browser demo</span><span id="status">Connecting…</span></div>
+  <div class="navright">
+    <button id="guideButton" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 5 2.2c-1 1-2 1-2 3M12 17h.01"/></svg><span>How it works</span></button>
+    <label class="languageChoice">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+      <select id="pageLanguage" aria-label="Page language"></select>
+    </label>
+    <button id="installApp" type="button" class="ghost installBtn" hidden>Install app</button><span id="status" role="status">Connecting…</span></div>
 </nav></header>
+<dialog id="guide" aria-labelledby="guideTitle">
+  <form method="dialog"><button aria-label="Close">×</button></form>
+  <h2 id="guideTitle">How it works</h2>
+  <ol>
+    <li><strong>Your request</strong><p>Describe what you need, then choose a goal.</p></li>
+    <li><strong>Create 3 vendor rooms</strong><p>Open one link per vendor in separate tabs on this device. Each vendor joins and negotiates independently.</p></li>
+    <li><strong>Quote comparison</strong><p>Add a date and both times to enable booking.</p><p>A booking needs separate approval from the vendor.</p></li>
+  </ol>
+  <p id="voiceSetupHint" hidden>Manual replies only. Add SARVAM_API_KEY to .env and restart to enable voice.</p>
+  <small>Real outbound calls use Sarvam credits. No browser tabs needed.</small>
+</dialog>
 <main>
+  <p id="languageError" role="alert" hidden>Check your connection and try again.</p>
   <div id="error" role="alert" hidden></div>
   <section id="setup" hidden>
-    <div class="hero">
-      <div><span class="eyebrow">Negotiation desk</span>
-      <h1>AC servicing</h1>
-      <p>Give Munim one brief and compare three all-inclusive quotes.</p></div>
-      <div class="drawing" aria-hidden="true">
-        <div class="sun"></div><div class="wire"></div>
-        <div class="ac"><b></b><i></i></div>
-        <div class="air"><i></i><i></i><i></i></div><div class="spark">✳</div><div class="spark small">✳</div>
-      </div>
+    <div class="appViewport">
+    <div class="welcome">
+      <h1><span>Ask once.</span> <em>Compare offers.</em></h1>
+      <p>Negotiate prices, collect quotes or check availability with three vendors at once.</p>
     </div>
     <div class="columns">
       <form id="brief" class="panel" autocomplete="off">
-        <div class="row"><h2>Service brief</h2><button class="link" id="dictate" type="button">Speak brief</button></div>
-        <div id="spoken" hidden><p id="summary"></p><small>Check the details below before starting.</small></div>
-        <div class="service"><strong>1 split AC · Wet service</strong><p>Indoor + outdoor, labour, travel & tax included. Approve gas, parts and repairs separately.</p></div>
-        <label>Locality<input name="locality" required maxlength="70" value="Indiranagar, Bengaluru"></label>
-        <div class="times">
-          <label>Service date<input name="date" required type="date"></label>
-          <label>From · IST<input name="start" type="time" required value="10:00"></label>
-          <label>To · IST<input name="end" type="time" required value="13:00"></label>
+        <div class="row requestHead"><h2><label for="request">Your request</label></h2><small id="count" translate="no" dir="ltr">0 / 600</small></div>
+        <textarea id="request" name="request" dir="auto" maxlength="600" rows="3" placeholder="e.g. Ask wholesalers for a quote on 50 teak chairs, including GST and delivery to Pune." aria-describedby="requestError"></textarea>
+        <small id="requestError" role="alert" hidden>Speak your request or type it first.</small>
+        <div class="voiceStage">
+          <div id="voiceWaves" class="voiceWaves" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </div>
+
+          <div class="voiceControls">
+            <button id="dictate" type="button">Speak request</button>
+            <select id="voiceLang" aria-label="Spoken language">
+              <option value="unknown">Auto-detect (All 23 languages)</option>
+              <option value="hi-IN">Hindi / Hinglish</option>
+              <option value="en-IN">English</option>
+              <option value="ta-IN">Tamil</option>
+              <option value="te-IN">Telugu</option>
+              <option value="kn-IN">Kannada</option>
+              <option value="ml-IN">Malayalam</option>
+              <option value="mr-IN">Marathi</option>
+              <option value="bn-IN">Bengali</option>
+              <option value="gu-IN">Gujarati</option>
+              <option value="pa-IN">Punjabi</option>
+              <option value="od-IN">Odia</option>
+              <option value="as-IN">Assamese</option>
+              <option value="ur-IN">Urdu</option>
+              <option value="ne-IN">Nepali</option>
+              <option value="kok-IN">Konkani</option>
+              <option value="ks-IN">Kashmiri</option>
+              <option value="sd-IN">Sindhi</option>
+              <option value="sa-IN">Sanskrit</option>
+              <option value="sat-IN">Santali</option>
+              <option value="mni-IN">Manipuri</option>
+              <option value="brx-IN">Bodo</option>
+              <option value="mai-IN">Maithili</option>
+              <option value="doi-IN">Dogri</option>
+            </select>
+          </div>
+
+          <p id="voiceHint">Tap Speak request, describe any product or service, then pause 3 seconds or tap Stop.</p>
+          <p id="voiceStatus" role="status" aria-live="polite" hidden></p>
+          <button type="button" id="retryAudio" hidden>Retry recording upload</button>
+          <div id="spoken" hidden>
+            <div class="row"><label for="summary">What Munim heard · private</label><span id="engineBadge" class="pill audit" hidden></span></div>
+            <textarea id="summary" rows="2" dir="auto" maxlength="1000"></textarea>
+            <button type="button" class="link" id="retryBrief">Interpret again</button>
+          </div>
+
+          <div id="setupStack" class="stackBar" aria-label="Integrated Sarvam AI models" hidden>
+            <span class="svc" data-svc="dictate">Dictate</span>
+            <span class="svc" data-svc="saaras:v4">Saaras v4</span>
+            <span class="svc" data-svc="sarvam-105b">Sarvam 105B</span>
+            <span class="svc" data-svc="sarvam-prism">Sarvam Prism</span>
+            <span class="svc" data-svc="mayura:v1">Mayura / Translate</span>
+            <span class="svc" data-svc="document-ai">Document AI</span>
+            <span class="svc" data-svc="token-factory">Token Factory</span>
+            <span class="svc" data-svc="bulbul:v3">Bulbul v3</span>
+            <span class="svc" data-svc="voice-agents">Voice Agents</span>
+            <span class="svc" data-svc="content-studio">Content Studio</span>
+          </div>
         </div>
-        <div class="pair">
-          <label>Target (₹)<input name="target" type="number" min="0" max="100000" placeholder="Best price" value="1000"></label>
-          <label>Private limit (₹)<input name="ceiling" type="number" min="0" max="100000" placeholder="Optional" value="1200"></label>
+        <fieldset class="goals">
+          <legend>Goal</legend>
+          <div>
+            <label><input type="radio" name="goal" value="bargain" checked><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l7 7 4-4 7 8m0-7v7h-7"/></svg>Bargain</label>
+            <label><input type="radio" name="goal" value="quote"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h4"/></svg>Quote</label>
+            <label><input type="radio" name="goal" value="availability"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-12 5 2 2 4-4"/></svg>Availability</label>
+          </div>
+        </fieldset>
+        <div class="preferences">
+          <label>Contact mode<select id="mode"><option value="live">Live browser · Sarvam voice + text</option><option value="practice">Rehearsal · Manual vendor replies</option><option value="phone">Phone · Sarvam outbound test</option></select></label>
+          <label>Negotiation tone<select name="persona">
+            <option value="balanced">Balanced (Friendly &amp; firm)</option>
+            <option value="polite">Polite (Soft &amp; respectful)</option>
+            <option value="desi_uncle">Desi Uncle (Direct &amp; skeptical)</option>
+          </select></label>
         </div>
-        <small>Munim can offer your target. Your limit stays private.</small>
-        <label>Negotiation mode<select id="mode"><option value="live">Live · Sarvam voice + text</option><option value="practice">Rehearsal · Manual vendor replies</option></select></label>
         <small id="hint"></small>
+        <details id="extras">
+          <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5m4 0h9M3 16h10m4 0h4"/><circle cx="10" cy="8" r="2"/><circle cx="15" cy="16" r="2"/></svg><span>Location, timing &amp; budget</span><small>Optional</small></summary>
+          <small id="bookingHint">Add a date and both times to enable booking.</small>
+          <label>Location<input name="locality" maxlength="100" placeholder="Area or delivery city"></label>
+          <div class="times">
+            <label>Date<input name="date" type="date"></label>
+            <label>From · IST<input name="start" type="time"></label>
+            <label>To · IST<input name="end" type="time"></label>
+          </div>
+          <div class="pair">
+            <label>Target (₹)<input name="target" type="number" min="0" max="100000000" placeholder="Optional"></label>
+            <label>Private limit (₹)<input name="ceiling" type="number" min="0" max="100000000" placeholder="Optional"></label>
+          </div>
+          <small>Your limit stays private. A target is used only when bargaining.</small>
+        </details>
+
+        <details id="sarvamOpts">
+          <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 2.5 6 5.5 2-5.5 2.5L9 21l-2-6.5L2 12l5-2zM18 2v6m-3-3h6"/></svg><span>Sarvam AI power-ups</span></summary>
+          <div class="optBlock">
+            <label for="billFile">Anchor with past bill or quote <small class="inlineHint">(Document AI · Sarvam Vision + Clef)</small></label>
+            <div class="billPicker">
+              <button type="button" id="chooseBill">Select a file</button>
+              <span id="billName" dir="auto">No file selected</span>
+            </div>
+            <input hidden type="file" id="billFile" accept=".pdf,image/png,image/jpeg,image/webp">
+            <small id="billStatus">Upload an invoice, rate card, or WhatsApp quote screenshot to extract line items &amp; price proof.</small>
+            <div id="billPreview" class="billPreview" hidden></div>
+            <button id="clearBill" type="button" hidden>Remove bill and benchmark</button>
+          </div>
+          <div class="optBlock">
+            <label for="advisorModel">Deal Advisor LLM <small class="inlineHint">(Token Factory)</small></label>
+            <select id="advisorModel">
+              <option value="gemma4">Gemma 4 31B · Token Factory</option>
+              <option value="deepseekv4.1-flash-1017">DeepSeek V4.1 Flash · Token Factory</option>
+              <option value="qwen38-27b">Qwen 3.8 27B · Token Factory</option>
+              <option value="glm5.3-flash">GLM-5.3 Flash · Token Factory</option>
+              <option value="sarvam-105b">Sarvam 105B · Sarvam</option>
+            </select>
+          </div>
+          <div class="optBlock">
+            <label for="subtitleLang">Live regional subtitles <small class="inlineHint">(Mayura / Sarvam-Translate)</small></label>
+            <select id="subtitleLang">
+              <option value="en-IN">English subtitles</option>
+              <option value="hi-IN">Hindi subtitles</option>
+              <option value="ta-IN">Tamil subtitles</option>
+              <option value="te-IN">Telugu subtitles</option>
+              <option value="kn-IN">Kannada subtitles</option>
+              <option value="ml-IN">Malayalam subtitles</option>
+              <option value="mr-IN">Marathi subtitles</option>
+              <option value="bn-IN">Bengali subtitles</option>
+              <option value="gu-IN">Gujarati subtitles</option>
+              <option value="pa-IN">Punjabi subtitles</option>
+              <option value="od-IN">Odia subtitles</option>
+            </select>
+          </div>
+          <div class="optBlock">
+            <label for="voiceOutput">Agent voice <small class="inlineHint">(Bulbul v3 or Content Studio Voice Clone)</small></label>
+            <select id="voiceOutput">
+              <option value="">Bulbul v3 · Shubh (Default)</option>
+            </select>
+            <div class="actions">
+              <button type="button" id="loadVoices">Load saved voices</button>
+              <button type="button" id="cloneVoiceBtn">Clone my voice (12s)</button>
+            </div>
+            <small id="cloneStatus"></small>
+          </div>
+        </details>
+
+        <div id="phoneSetup" hidden>
+          <div id="phoneInfo" role="status"></div>
+          <button type="button" id="checkCampaign">Check campaign</button>
+          <small>Checks access and agent settings without placing a call.</small>
+          <label><input id="consent" type="checkbox"> I have permission from the selected testers for AI calls. Campaign retries are off.</label>
+        </div>
         <button class="primary wide" id="start">Create 3 vendor rooms <span>→</span></button>
       </form>
       <section class="panel board">
+        <div class="market" aria-hidden="true">
+          <svg viewBox="0 0 440 210" fill="none">
+            <defs>
+              <g id="leaf"><path d="M0 0Q-20-6-17-29Q1-23 0 0" fill="#238669"/><path d="M0 0Q20-6 17-33Q-1-24 0 0" fill="#43ad83"/></g>
+              <g id="parcel"><path fill="#df8847" d="M0 0h42v34H0z"/><path fill="#ffc56f" d="M0 0h32v34H0z"/><path fill="#fae2b0" d="M12 0h8v11l-4-2-4 2z"/><path stroke="#a26131" stroke-width="2" d="M5 28h10"/></g>
+              <g id="star" fill="#eda42e"><path d="M0-11Q1-1 9 0Q1 1 0 11Q-1 1-9 0Q-1-1 0-11"/></g>
+            </defs>
+            <circle cx="224" cy="121" r="107" fill="#c3ebd9"/>
+            <circle cx="294" cy="74" r="40" fill="#ffcf70"/>
+            <path fill="#a5dcca" d="M0 180V124h32V94h36v42h21v-27h21V82h35v97h171v-79h33v23h18V89h42v48h31v43z" opacity=".56"/>
+            <path fill="#fff" opacity=".84" d="M37 77q0-10 12-10a16 16 0 0 1 31-4q16-4 17 14zM326 57q2-9 13-8q12-25 29 0q11-1 12 8z"/>
+            <path fill="#91d0b4" d="M0 190q43-62 76-29q34-33 82 14l137-4q38-51 73-19q37-27 72 25v33H0"/>
+            <path fill="#dff4e9" d="M0 188q230-24 440 0v22H0"/>
+            <ellipse cx="224" cy="184" rx="176" ry="10" fill="#84c7ad" opacity=".67"/>
+            <path fill="#ffd69c" d="M139 65h166v116H139z"/>
+            <path fill="#eea957" d="M279 65h26v116h-26z"/>
+            <path fill="#0a5348" d="M155 94h57v87h-57zM223 94h66v57h-66z"/>
+            <path fill="#7bc3ae" d="M162 101h43v74h-43zM229 100h54v45h-54z"/>
+            <path fill="#a3ddc8" d="M162 130l27-29h13l-40 43zm67 1 30-31h13l-43 44z"/>
+            <path stroke="#154f46" stroke-width="5" d="M184 99v80M255 99v49M224 124h65"/>
+            <path stroke="#fff0c3" stroke-width="3" stroke-linecap="round" d="M191 138v10"/>
+            <path fill="#155749" d="M130 178h181v7H130zM218 148h76v6h-76z"/>
+            <path fill="#794421" opacity=".18" d="M139 81h166v24q-12 6-23-2q-16 10-30 0q-16 10-30 0q-16 10-30 0q-16 10-30 0q-13 7-23 2z"/>
+            <path fill="#124e43" d="M141 56q0-8 9-8h143q9 0 9 8v7H141z"/>
+            <path fill="#087860" d="M142 58h160l18 26v4a14 14 0 0 1-28 0a14 14 0 0 1-28 0a14 14 0 0 1-28 0a14 14 0 0 1-28 0a14 14 0 0 1-28 0a14 14 0 0 1-28 0a14 14 0 0 1-28 0v-4z"/>
+            <path fill="#fff4cf" d="M165 58h23l-8 26v4a14 14 0 0 1-28 0v-4zM211 58h22l3 26v4a14 14 0 0 1-28 0v-4zM256 58h23l13 26v4a14 14 0 0 1-28 0v-4z"/>
+            <path d="M124 84h196" stroke="#064c3e" stroke-width="3" opacity=".18"/>
+            <use href="#parcel" x="268" y="150"/><use href="#parcel" transform="translate(309 159) scale(.77)"/><use href="#parcel" transform="translate(286 126) scale(.7)"/>
+            <g transform="translate(108 161)"><use href="#leaf" transform="scale(1.45)"/><use href="#leaf" transform="rotate(-32) scale(.85)"/><path fill="#d36c3d" d="M-15-3h30l-4 26h-22z"/><path fill="#f59556" d="M-18-8h36v9h-36z"/></g>
+            <use href="#leaf" transform="translate(364 181) scale(.93)"/>
+            <use href="#leaf" transform="translate(70 184) rotate(-12) scale(.65)"/>
+            <g transform="rotate(-9 106 69)">
+              <path fill="#fff" d="M86 29h33a15 15 0 0 1 15 15v16q0 15-15 15h-5l2 13-17-13H86a15 15 0 0 1-15-15V44q0-15 15-15"/>
+              <path d="M94 41h18M94 48h18M98 41c14 0 13 14-3 14l12 11" stroke="#087860" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+            </g>
+            <g transform="rotate(8 331 90)">
+              <path fill="#115d50" d="M328 67h27a13 13 0 0 1 13 13v11q0 13-13 13h-17l-14 10 1-11q-10-2-10-12V80q0-13 13-13"/>
+              <g fill="#fff"><circle cx="330" cy="86" r="3"/><circle cx="341" cy="86" r="3"/><circle cx="352" cy="86" r="3"/></g>
+            </g>
+            <use href="#star" x="55" y="109"/><use href="#star" x="269" y="24"/><use href="#star" x="384" y="127"/>
+            <path stroke="#24755e" stroke-width="2.5" stroke-linecap="round" d="M161 25q6 0 9 6 4-8 11-8M190 15q4 0 6 4 3-6 8-5"/>
+          </svg>
+        </div>
         <div class="row"><h2>Vendor desk</h2><span class="tag">3 in parallel</span></div>
         <p>Open one link per vendor in separate tabs on this device. Each vendor joins and negotiates independently.</p>
         <div id="preview"></div>
-        <div class="empty"><div class="waves"></div><h3>Waiting for your brief</h3><p>Verified offers and negotiation savings will appear here.</p></div>
+        <div class="deskTip"></div>
       </section>
     </div>
+      <a class="scrollCue" href="#sarvamJourney">
+        <span class="scrollCueText">Scroll down to explore the 10 Sarvam AI services</span>
+        <span class="scrollCueArrow" aria-hidden="true">↓</span>
+      </a>
+    </div>
+
+    <section id="sarvamJourney" class="cinemaShowcase" aria-labelledby="cinemaTitle">
+      <div class="cinemaTopBar" aria-label="Sarvam AI journey progress">
+        <div class="cinemaProgressTrack"><div class="cinemaProgressFill" id="cinemaProgressFill"></div></div>
+        <div class="cinemaBarInner">
+          <div class="cinemaActiveMeta">
+            <span class="cinemaTag">Sarvam AI Stack</span>
+            <span class="cinemaCounter" id="cinemaCounter">01 / 10</span>
+            <strong class="cinemaActiveName" id="cinemaActiveName">Dictate</strong>
+          </div>
+          <nav class="cinemaDots" aria-label="Jump to service">
+            <a href="#svc-01" class="cinemaDot is-active" data-step="0" title="01 Dictate">01</a>
+            <a href="#svc-02" class="cinemaDot" data-step="1" title="02 Saaras">02</a>
+            <a href="#svc-03" class="cinemaDot" data-step="2" title="03 Sarvam 105B">03</a>
+            <a href="#svc-04" class="cinemaDot" data-step="3" title="04 Sarvam Prism">04</a>
+            <a href="#svc-05" class="cinemaDot" data-step="4" title="05 Mayura &amp; Translate">05</a>
+            <a href="#svc-06" class="cinemaDot" data-step="5" title="06 Bulbul">06</a>
+            <a href="#svc-07" class="cinemaDot" data-step="6" title="07 Document AI + Clef">07</a>
+            <a href="#svc-08" class="cinemaDot" data-step="7" title="08 Token Factory">08</a>
+            <a href="#svc-09" class="cinemaDot" data-step="8" title="09 Content Studio">09</a>
+            <a href="#svc-10" class="cinemaDot" data-step="9" title="10 Voice Agents">10</a>
+          </nav>
+          <div class="cinemaLegend" aria-label="Activation modes">
+            <span class="modeBadge auto">Auto</span>
+            <span class="modeBadge opt">On-demand</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cinemaIntro">
+        <div class="cinemaInner">
+          <span class="eyebrow">Under the hood · Full Sarvam AI Architecture</span>
+          <h2 id="cinemaTitle">Ten Sarvam AI services.<br>One seamless negotiation.</h2>
+          <p class="cinemaLead">Scroll down to step through every Sarvam AI engine actively wired into Munim—one at a time, in the exact sequence they fire during a live negotiation.</p>
+        </div>
+      </div>
+
+      <ol class="cinemaChapters">
+        <li id="svc-01" class="cinemaChapter theme-light cat-voice" data-index="01" data-title="Dictate">
+          <div class="chapterBgNum" aria-hidden="true">01</div>
+          <div class="cinemaInner chapterGrid">
+            <div class="chapterCopy">
+              <div class="reveal r1 chapterMeta">
+                <span class="chapterIdx">01 / 10</span>
+                <span class="chapterStage">Voice Intake</span>
+                <code translate="no">dictate-v1</code>
+                <span class="modeBadge auto">Auto</span>
+              </div>
+              <h3 class="reveal r2">Dictate</h3>
+              <p class="reveal r3">The moment you tap <strong>Speak request</strong>, Dictate turns your natural Hinglish or Indian-language speech into clean, punctuated text with Indian number formatting—no manual typing required.</p>
+              <div class="reveal r4 chapterTry"><strong>Try it in the demo:</strong> Tap <em>Speak request</em> above and describe what you want to buy or book.</div>
+            </div>
+            <div class="reveal r3 chapterVisual" aria-hidden="true">
+              <div class="visFrame">
+                <div class="visCaption">Live Hinglish → Formatted Brief</div>
+                <div class="visWaveBars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                <p class="visQuote">“50 teak chairs chahiye, ₹1,450 max, Pune delivery included.”</p>
+              </div>
+            </div>
+          </div>
+        </li>
+
+        <li id="svc-02" class="cinemaChapter theme-mint cat-voice" data-index="02" data-title="Saaras">
+          <div class="chapterBgNum" aria-hidden="true">02</div>
+          <div class="cinemaInner chapterGrid">
+            <div class="chapterCopy">
+              <div class="reveal r1 chapterMeta">
+                <span class="chapterIdx">02 / 10</span>
+                <span class="chapterStage">Multilingual Listening</span>
+                <code translate="no">saaras:v4</code>
+                <span class="modeBadge auto">Auto</span>
+              </div>
+              <h3 class="reveal r2">Saaras</h3>
+              <p class="reveal r3">Listens to live vendor voice replies across 23 Indian languages inside browser rooms and seamlessly steps in as the fallback engine for voice intake whenever Dictate isn’t used.</p>
+              <div class="reveal r4 chapterTry"><strong>Try it in the demo:</strong> Open any vendor room and reply by voice in Hindi, Tamil, Telugu, Bengali, or any of the 23 supported languages.</div>
+            </div>
+            <div class="reveal r3 chapterVisual" aria-hidden="true">
+              <div class="visFrame">
+                <div class="visCaption">23 Indian Languages · Auto-Detect</div>
+                <div class="visLangGrid" translate="no">
+                  <span>हिन्दी</span><span>தமிழ்</span><span>తెలుగు</span><span>বাংলা</span>
+                  <span>ಕನ್ನಡ</span><span>मराठी</span><span>ગુજરાતી</span><span>ਪੰਜਾਬੀ</span>
+                  <span>മലയാളം</span><span>ଓଡ଼ିଆ</span><span>اردو</span><span>অসমীয়া</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </li>
+
+        <li id="svc-03" class="cinemaChapter theme-dark cat-brain" data-index="03" data-title="Sarvam 105B">
+          <div class="chapterBgNum" aria-hidden="true">03</div>
+          <div class="cinemaInner chapterGrid">
+            <div class="chapterCopy">
+              <div class="reveal r1 chapterMeta">
+                <span class="chapterIdx">03 / 10</span>
+                <span class="chapterStage">Understanding &amp; Audit</span>
+                <code translate="no">sarvam-105b</code>
+                <span class="modeBadge auto">Auto</span>
+              </div>
+              <h3 class="reveal r2">Sarvam 105B</h3>
+              <p class="reveal r3">Turns your spoken transcript into structured brief fields (item, goal, location, timing, budget), interprets every vendor reply for prices and terms, and independently audits finished phone call transcripts.</p>
+              <div class="reveal r4 chapterTry"><strong>Try it in the demo:</strong> Watch the brief auto-fill after speaking, and see parsed prices update live on each vendor card.</div>
+            </div>
+            <div class="reveal r3 chapterVisual" aria-hidden="true">
+              <div class="visFrame">
+                <div class="visCaption">Structured Extraction &amp; Transcript Audit</div>
+                <div class="visKvList">
+                  <div><span>Item</span><strong>50 Teak Chairs</strong></div>
+                  <div><span>Location</span><strong>Pune · Delivery included</strong></div>
+                  <div><span>Private ceiling</span><strong>₹72,500</strong></div>
+                  <div><span>Audit check</span><strong>Verified all-inclusive total</strong></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </li>
+
+        <li id="svc-04" class="cinemaChapter theme-light cat-brain" data-index="04" data-title="Sarvam Prism">
+          <div class="chapterBgNum" aria-hidden="true">04</div>
+          <div class="cinemaInner chapterGrid">
+            <div class="chapterCopy">
+              <div class="reveal r1 chapterMeta">
+                <span class="chapterIdx">04 / 10</span>
+                <span class="chapterStage">Real-Time Guardrails</span>
+                <code translate="no">sarvam-prism</code>
+                <span class="modeBadge auto">Auto</span>
+              </div>
+              <h3 class="reveal r2">Sarvam Prism</h3>
+              <p class="reveal r3">Runs on every vendor turn as a calibrated Decisions API—scoring whether the vendor will budge further and flagging hidden-fee risk so Munim stops pushing at a hard floor and probes extra charges early.</p>
+              <div class="reveal r4 chapterTry"><strong>Try it in the demo:</strong> Watch for live <em>Prism floor</em> and <em>fee risk</em> pills appearing on vendor cards during negotiation.</div>
+            </div>
+            <div class="reveal r3 chapterVisual" aria-hidden="true">
+              <div class="visFrame">
+                <div class="visCaption">Calibrated Decisions API · Live Turn</div>
+                <div class="visMeter">
+                  <div class="visMeterRow"><span>Will budge further</span><strong>18% · Hard floor</strong></div>
+                  <div class="visBar"><i></i></div>
+                </div>
+                <div class="visMeter">
+                  <div class="visMeterRow"><span>Hidden-fee risk</span><strong class="warn">High · Probe GST</strong></div>
+                  <div class="visBar warn"><i></i></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </li>
+
+        <li id="svc-05" class="cinemaChapter theme-mint cat-lang" data-index="05" data-title="Mayura &amp; Sarvam-Translate">
+          <div class="chapterBgNum" aria-hidden="true">05</div>
+          <div class="cinemaInner chapterGrid">
+            <div class="chapterCopy">
+              <div class="reveal r1 chapterMeta">
+                <span class="chapterIdx">05 / 10</span>
+                <span class="chapterStage">Regional Subtitles</span>
+                <code translate="no">mayura:v1 · text-lid</code>
+                <span class="modeBadge auto">Auto</span>
+              </div>
+              <h3 class="reveal r2">Mayura &amp; Sarvam-Translate</h3>
+              <p class="reveal r3">Automatically detects the vendor’s language and translates replies into your chosen subtitle language on the dashboard, plus supports one-click Romanized transliteration so every turn stays readable.</p>
+              <div class="reveal r4 chapterTry"><strong>Try it in the demo:</strong> Pick a subtitle language in <em>Sarvam AI power-ups</em> or use the <em>Translate / Transliterate</em> bar in an active session.</div>
+            </div>
+            <div class="reveal r3 chapterVisual" aria-hidden="true">
+              <div class="visFrame">
+                <div class="visCaption">Auto Language ID → Instant Subtitle</div>
+                <div class="visTrans">
+                  <div class="visTransSrc" translate="no"><span>kn-IN</span>ಇದು ಕೊನೆಯ ಬೆಲೆ ₹16,200, ಪ್ಯಾಕಿಂಗ್ ಸೇರಿದೆ.</div>
+                  <div class="visTransArrow">↓</div>
+                  <div class="visTransDst"><span>en-IN</span>Final price is ₹16,200, packing included.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </li>
+
+        <li id="svc-06" class="cinemaChapter theme-dark cat-voice" data-index="06" data-title="Bulbul">
+          <div class="chapterBgNum" aria-hidden="true">06</div>
+          <div class="cinemaInner chapterGrid">
+            <div class="chapterCopy">
+              <div class="reveal r1 chapterMeta">
+                <span class="chapterIdx">06 / 10</span>
+                <span class="chapterStage">Agent Speech</span>
+                <code translate="no">bulbul:v3</code>
+                <span class="modeBadge auto">Auto</span>
+              </div>
+              <h3 class="reveal r2">Bulbul</h3>
+              <p class="reveal r3">Gives Munim a natural Indian-language voice inside live browser vendor rooms—speaking concise opening questions, fee checks, counter-offers, and final confirmation readbacks.</p>
+              <div class="reveal r4 chapterTry"><strong>Try it in the demo:</strong> Join a live vendor room and listen as Munim speaks each turn aloud.</div>
+            </div>
+            <div class="reveal r3 chapterVisual" aria-hidden="true">
+              <div class="visFrame">
+                <div class="visCaption">Natural Indian-Language TTS · bulbul:v3</div>
+                <div class="visWaveBars gold"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                <div class="visSpeakerMeta"><strong>Shubh (Default) · Priya</strong><span>Live readback &amp; counter-offers</span></div>
+              </div>
+            </div>
+          </div>
+        </li>
+
+        <li id="svc-07" class="cinemaChapter theme-light cat-lang" data-index="07" data-title="Document AI + Clef">
+          <div class="chapterBgNum" aria-hidden="true">07</div>
+          <div class="cinemaInner chapterGrid">
+            <div class="chapterCopy">
+              <div class="reveal r1 chapterMeta">
+                <span class="chapterIdx">07 / 10</span>
+                <span class="chapterStage">Price Proof</span>
+                <code translate="no">sarvam-vision-v1 · Clef</code>
+                <span class="modeBadge opt">On-demand</span>
+              </div>
+              <h3 class="reveal r2">Document AI + Clef</h3>
+              <p class="reveal r3">Reads uploaded PDF or image bills, rate cards, and WhatsApp quote screenshots to extract line items and totals—arming Munim with real historical price proof during haggling.</p>
+              <div class="reveal r4 chapterTry"><strong>Try it in the demo:</strong> Open <em>Sarvam AI power-ups → Anchor with past bill or quote</em> and upload an invoice or screenshot.</div>
+            </div>
+            <div class="reveal r3 chapterVisual" aria-hidden="true">
+              <div class="visFrame visScan">
+                <div class="visScanBeam"></div>
+                <div class="visCaption">Invoice &amp; Screenshot Extraction</div>
+                <div class="visKvList">
+                  <div><span>3-Ton Truck + Crew</span><strong>₹12,000</strong></div>
+                  <div><span>Packing Material</span><strong>₹3,200</strong></div>
+                  <div><span>Verified Anchor Total</span><strong>₹15,200</strong></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </li>
+
+        <li id="svc-08" class="cinemaChapter theme-mint cat-brain" data-index="08" data-title="Token Factory">
+          <div class="chapterBgNum" aria-hidden="true">08</div>
+          <div class="cinemaInner chapterGrid">
+            <div class="chapterCopy">
+              <div class="reveal r1 chapterMeta">
+                <span class="chapterIdx">08 / 10</span>
+                <span class="chapterStage">Deal Comparison</span>
+                <code translate="no">Gemma 4 · DeepSeek · Qwen · GLM</code>
+                <span class="modeBadge opt">On-demand</span>
+              </div>
+              <h3 class="reveal r2">Token Factory</h3>
+              <p class="reveal r3">Lets you run open-weight LLMs through Sarvam’s unified API as an independent Deal Advisor that compares every vendor’s quote, hidden fees, and trade-offs to recommend the best choice.</p>
+              <div class="reveal r4 chapterTry"><strong>Try it in the demo:</strong> Click <em>Get AI Deal Advice</em> inside the Quote comparison panel after quotes arrive.</div>
+            </div>
+            <div class="reveal r3 chapterVisual" aria-hidden="true">
+              <div class="visFrame">
+                <div class="visCaption">Unified Open-Weight Deal Advisor</div>
+                <div class="visModels">
+                  <div><span>Gemma 4 31B</span><strong>Best all-inclusive</strong></div>
+                  <div><span>DeepSeek V4.1 Flash</span><strong>Fast trade-off audit</strong></div>
+                  <div><span>Qwen 3.8 27B</span><strong>Fee &amp; terms check</strong></div>
+                  <div><span>GLM-5.3 Flash</span><strong>Quick second opinion</strong></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </li>
+
+        <li id="svc-09" class="cinemaChapter theme-light cat-voice" data-index="09" data-title="Content Studio">
+          <div class="chapterBgNum" aria-hidden="true">09</div>
+          <div class="cinemaInner chapterGrid">
+            <div class="chapterCopy">
+              <div class="reveal r1 chapterMeta">
+                <span class="chapterIdx">09 / 10</span>
+                <span class="chapterStage">Personal Voice</span>
+                <code translate="no">Instant Voice Clone</code>
+                <span class="modeBadge opt">On-demand</span>
+              </div>
+              <h3 class="reveal r2">Content Studio</h3>
+              <p class="reveal r3">Clones a 12-second sample of your voice and hosts it on Sarvam so Munim can speak to vendors in your own voice instead of the default Bulbul speaker.</p>
+              <div class="reveal r4 chapterTry"><strong>Try it in the demo:</strong> Open <em>Sarvam AI power-ups → Agent voice → Clone my voice (12s)</em>.</div>
+            </div>
+            <div class="reveal r3 chapterVisual" aria-hidden="true">
+              <div class="visFrame">
+                <div class="visCaption">12-Second Instant Voice Clone</div>
+                <div class="visCloneFlow">
+                  <span>12s Mic Sample</span>
+                  <em>→</em>
+                  <span>Sarvam Hosted Model</span>
+                  <em>→</em>
+                  <strong>Your Voice Live</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        </li>
+
+        <li id="svc-10" class="cinemaChapter theme-dark cat-call" data-index="10" data-title="Voice Agents">
+          <div class="chapterBgNum" aria-hidden="true">10</div>
+          <div class="cinemaInner chapterGrid">
+            <div class="chapterCopy">
+              <div class="reveal r1 chapterMeta">
+                <span class="chapterIdx">10 / 10</span>
+                <span class="chapterStage">Outbound Calling</span>
+                <code translate="no">Outbound Cohorts · Webhooks</code>
+                <span class="modeBadge opt">On-demand</span>
+              </div>
+              <h3 class="reveal r2">Voice Agents</h3>
+              <p class="reveal r3">Places parallel outbound phone calls to up to 5 enrolled Indian mobile numbers, calling Munim’s live HTTPS webhooks mid-call for strict price guardrails and cross-call leverage.</p>
+              <div class="reveal r4 chapterTry"><strong>Try it in the demo:</strong> Switch <em>Contact mode</em> to <em>Phone · Sarvam outbound test</em> to verify your campaign and dial.</div>
+            </div>
+            <div class="reveal r3 chapterVisual" aria-hidden="true">
+              <div class="visFrame">
+                <div class="visCaption">Parallel Outbound Cohort · Live Webhooks</div>
+                <div class="visCallGrid">
+                  <div><span class="dotLive"></span><strong>+91 Vendor 1</strong><em>₹18,500</em></div>
+                  <div><span class="dotLive"></span><strong>+91 Vendor 2</strong><em>₹16,200</em></div>
+                  <div class="best"><span class="dotLive"></span><strong>+91 Vendor 3</strong><em>₹15,800 · Lowest</em></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </li>
+      </ol>
+    </section>
   </section>
   <section id="room"></section>
-  <footer>Munim &nbsp; / &nbsp; Private test sessions · Deleted after 2 hours or server restart</footer>
+  <footer>Munim &nbsp; / &nbsp; <span>Powered by Sarvam AI</span></footer>
 </main>
 </body></html>

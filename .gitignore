@@ -1,5 +1,34 @@
+# Environment & secrets
 .env
 .env.*
+!.env.example
+*.pem
+*.key
+
+# Dependencies & logs
 node_modules/
+npm-debug.log*
 *.log
+
+# Python & browser test artifacts
 __pycache__/
+*.py[cod]
+.pytest_cache/
+.playwright/
+test-results/
+playwright-report/
+*chrome_profile*/
+puppeteer_dev_chrome_profile*/
+
+# Local archives & demo scratch assets
+*.zip
+*.tar.gz
+demo/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
