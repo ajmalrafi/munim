@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto'
 import {mkdtemp,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {applyAttempt,sync} from '../src/sarvam/campaign.js'
+import {applyAttempt,launch,sync} from '../src/sarvam/campaign.js'
 import {report,trackHistory,historyStore} from '../src/history.js'
 import {campaignCard,campaignCsv} from '../public/history.js'
 
@@ -16,6 +16,35 @@ function fixture() {
 }
 const once={attempt_id:'a1',end_datetime:'2026-12-26T12:03:00Z',duration_in_seconds:62.5,interaction_id:'fixture'}
 const never=()=>{throw Error('Unexpected API request')}
+
+test('direct batch isolates callbacks and results, including an uncertain submission without retries',async t=>{
+  const run=fixture()
+  delete run.cohort
+  run.config.single=true
+  run.config.numbers.push('+919000000001','+919000000002')
+  run.calls=run.config.numbers.map((_,id)=>({...run.calls[0],id,remoteId:randomUUID()}))
+  const submissions=[]
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    if (opts.method==='POST') {
+      submissions.push(JSON.parse(opts.body))
+      if (submissions.length===2) throw Error('timeout')
+      return Response.json({attempt_id:'a'+submissions.length})
+    }
+    return Response.json({items:[
+      {attempt_id:'a3',connectivity_status:'no_answer'},
+      {attempt_id:'unrelated',connectivity_status:'failed'},
+      {attempt_id:'a1',connectivity_status:'busy'}
+    ]})
+  })
+  await launch(run,run.config)
+  await sync(run,run.config)
+  assert.deepEqual(submissions.map(p=>p.user_config.user_phone_number),run.config.numbers)
+  assert.deepEqual(submissions.map(p=>p.app_config.agent_variables.dial_ref),run.calls.map(c=>c.remoteId))
+  const data=report(run)
+  assert.equal(data.mode,'Campaign')
+  assert.deepEqual(data.calls.map(c=>c.attemptId),['a1',null,'a3'])
+  assert.deepEqual(data.calls.map(c=>c.outcome),['Busy','Submission uncertain','No answer'])
+})
 
 test('history separates wrong numbers, no answer, busy, unreachable and failed calls',async()=>{
   for (const [status,reason,expected] of [

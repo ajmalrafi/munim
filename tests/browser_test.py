@@ -94,18 +94,13 @@ def workspace(page):
     expect(page.locator("#requestError")).to_be_visible()
     expect(page.locator("#request")).to_be_focused()
     page.fill("#request", "Chairs")
-    expect(page.locator("#count")).to_have_text("6 / 600")
+    expect(page.locator("#count")).to_have_text("6 / 1000")
     expect(page.locator("#requestError")).to_be_hidden()
     page.focus("[name=goal][value=bargain]")
     page.keyboard.press("ArrowRight")
     expect(page.locator("[name=goal][value=quote]")).to_be_checked()
-    expect(page.locator("[name=persona]")).to_be_hidden()
-    page.click("#extras summary")
-    expect(page.locator("[name=target]")).to_be_hidden()
-    expect(page.locator("[name=ceiling]")).to_be_visible()
+    expect(page.locator("[name=persona], [name=target], [name=ceiling], #extras")).to_have_count(0)
     page.check("[name=goal][value=availability]")
-    expect(page.locator("[name=ceiling]")).to_be_hidden()
-    expect(page.locator("#bookingHint")).to_be_hidden()
     page.select_option("#mode", "phone")
     expect(page.locator("#brief #recipientNumbers")).to_be_visible()
     expect(page.locator("#start")).to_be_disabled()
@@ -117,7 +112,6 @@ def workspace(page):
         page.set_viewport_size({"width": width, "height": 810})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
         assert page.eval_on_selector("#start", "e => e.getBoundingClientRect().height >= 44")
-    page.click("#extras summary")
     print("PASS mobile form, guide, keyboard, validation, contact modes and conditional fields")
 
 
@@ -150,12 +144,11 @@ def clear(owner, rooms):
 
 def bookings(owner):
     owner.select_option("#mode", "practice")
-    owner.fill("#request", "2 split ACs")
     owner.check("[name=goal][value=bargain]")
-    owner.click("#extras summary")
     day = str(date.today() + timedelta(days=2))
-    for key, value in dict(date=day, start="10:00", end="13:00", ceiling="2000").items():
-        owner.fill(f"[name={key}]", value)
+    owner.fill("#request", f"2 split ACs, {day} 10:00-13:00, budget 2000")
+    expect(owner.locator("#vendorRequest")).not_to_contain_text("2000")
+    expect(owner.locator("#privateTerms")).to_contain_text("2,000")
     owner.click("#start")
     expect(owner.locator("#room article a")).to_have_count(3)
     rooms = [join(owner, i) for i in range(3)]
@@ -224,10 +217,10 @@ def document(owner):
                                        "buffer": b"simulated file"})
     expect(owner.locator("#billPreview")).to_contain_text("₹2,950")
     expect(owner.locator("#request")).to_have_value("Quote for 2 × Office chair, 1 × Desk lamp")
-    expect(owner.locator("[name=target]")).to_have_value("2655")
+    expect(owner.locator("#privateTerms")).to_contain_text("2,655")
     owner.click("#clearBill")
     expect(owner.locator("#request")).to_have_value("")
-    expect(owner.locator("[name=target]")).to_have_value("")
+    expect(owner.locator("#requestPreview")).to_be_hidden()
     owner.unroute("**/document?*")
     print("PASS invoice line quantities, budget default and clearing the bill")
 
@@ -240,7 +233,7 @@ def voice(owner):
     record(owner, "#dictate")
     expect(owner.locator("#detectedGoal")).to_be_visible()
     expect(owner.locator("[name=goal][value=quote]")).to_be_checked()
-    expect(owner.locator("#request")).to_have_value("Wholesale quotation for 50 chairs")
+    expect(owner.locator("#vendorRequest")).to_contain_text("Wholesale quotation for 50 chairs")
     owner.click("#start")
     room = join(owner)
     record(room, "#mic")

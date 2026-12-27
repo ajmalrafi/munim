@@ -1,6 +1,7 @@
 import {initLanguage, originalText, t} from './i18n.js'
 import {capture} from './mic.js'
-import {indianMobile} from './phone.js'
+import {mobileList,pickMobiles} from './phone.js'
+import {typedRequest,requestBrief,needsBudgetReview} from './request.js'
 import {initHistory} from './history.js'
 
 const $ = s=>document.querySelector(s)
@@ -333,7 +334,8 @@ async function setup(config) {
     $('#previewText').disabled=true
   }
   if (config.configured) {
-    $('#retryBrief').onclick=()=>task(()=>interpretNote(),$('#retryBrief'))
+    $('#retryBrief').hidden=false
+    $('#retryBrief').onclick=()=>task(()=>interpretNote(false),$('#retryBrief'))
     $('#retryAudio').onclick=()=>task(()=>recognizeNote(),$('#retryAudio'))
     $('#chooseBill').onclick=()=>$('#billFile').click()
     $('#billFile').onchange=e=>{
@@ -412,12 +414,14 @@ async function setup(config) {
       },btn)
     }
   }
-  $('#summary').oninput=()=>invalidateNote('Transcript edited. Interpret again to update the vendor request.')
   function clearRequestError() {
     f.request.removeAttribute('aria-invalid')
     $('#requestError').hidden=true
   }
   f.request.oninput=()=>{
+    interpreted=null
+    voiceStatus('')
+    $('#engineBadge').hidden=true
     $('#detectedGoal').hidden=true
     clearRequestError()
     pendingNote=false
@@ -430,49 +434,90 @@ async function setup(config) {
   function updateGoal() {
     $('#detectedGoal').hidden=true
     const stock=f.goal.value==='availability'
-    $('#bookingHint').hidden=stock || inPhoneMode()
-    $('#extras > small:last-child').hidden=stock
-    $('#extras summary span').textContent=stock?'Location and timing':'Location, timing & budget'
     if (stock && billAnchor) resetBill()
-    if (f.persona) { f.persona.disabled=f.goal.value!=='bargain'; f.persona.closest('label').hidden=f.persona.disabled }
-    for (const el of [f.target,f.ceiling]) {
-      el.disabled=stock || el===f.target && f.goal.value!=='bargain'
-      el.closest('label').hidden=el.disabled
+    showRequest()
+  }
+  function currentBrief() {
+    const text=f.request.value.trim()
+    const local=typedRequest(text,config.today)
+    const fields=interpreted?.text===text ? interpreted.fields : local
+    const brief=requestBrief(fields,f.goal.value,billAnchor?.total)
+    if (fields!==local && brief.goal!=='availability') {
+      if (local.ceiling) brief.ceiling=Math.min(local.ceiling,brief.ceiling||local.ceiling)
+      if (local.target && brief.goal==='bargain') brief.target=local.target
     }
+    return brief
+  }
+  function showRequest() {
+    const b=currentBrief()
+    $('#requestPreview').hidden=!f.request.value.trim()
+    $('#budgetWarning').hidden=!needsBudgetReview(b)
+    $('#vendorRequest').textContent=[b.request,b.locality,b.date,b.start && b.start+'-'+b.end+' IST'].filter(Boolean).join(' / ')
+    $('#privateTerms').textContent=[b.target && t('Target {0}',price(b.target)),b.ceiling && t('Private limit {0}',price(b.ceiling))].filter(Boolean).join(' / ')
   }
   for (const radio of f.goal) radio.onchange=updateGoal
   $('#brief').addEventListener('input',()=>{
+    showRequest()
     $('#count').textContent=f.request.value.length+' / '+f.request.maxLength
     if (f.request.value.trim()) clearRequestError()
   })
   updateGoal()
-  for (const key of ['date','start','end','target','ceiling']) f[key].oninvalid=()=>{$('#extras').open=true}
-  f.date.min=config.today
   f.request.setAttribute('aria-required','true')
 
   const rooms=()=>{$('#preview').innerHTML=names.map((name,i)=>`<div class="vendor row">${avatar(i)}<strong>${name}</strong><small>Room 0${i+1}</small></div>`).join('')}
   const {missing,contacts,cooldown,single,dialingAllowed=true,historyReady=true}=config.phone
-  if (single) $('#checkCampaign').textContent='Check single-call setup'
+  if (single) $('#checkCampaign').textContent='Check call setup'
   const numbers=$('#recipients')
-  numbers.innerHTML=`<label for="recipientNumbers">${single?'Recipient mobile':'Recipient mobiles'}</label>
-    <input type="tel" id="recipientNumbers" dir="ltr" inputmode="${single?'tel':'text'}" autocomplete="off"
-      maxlength="${single?22:120}" placeholder="+91 98765 43210" aria-describedby="recipientError">
-    <small id="recipientError" role="status"></small>`+contacts.map((c,i)=>`<label class="contact">
-    <input type="${single?'radio':'checkbox'}" name="tester" id="tester${i}"><strong><bdi data-user-text>${escape(c.label)}</bdi></strong><small>Contact ${i+1}</small></label>`).join('')
+  $('#savedNumbers').innerHTML=contacts.map((c,i)=>`<label class="contact">
+    <input type="checkbox" id="tester${i}"><strong><bdi data-user-text>${escape(c.label)}</bdi></strong><small>Contact ${i+1}</small></label>`).join('')
+  const picker=$('#pickContacts'), picked=$('#pickedNumbers')
+  function addChoice(number,checked) {
+    let input=picked.querySelector('input[value="'+number+'"]')
+    if (!input) {
+      const label=document.createElement('label')
+      label.className='contact'
+      label.innerHTML=`<input type="checkbox" value="${number}"><bdi dir="ltr" data-user-text>${number}</bdi>`
+      picked.append(label)
+      input=label.querySelector('input')
+    }
+    if (checked) input.checked=true
+  }
+  $('#addNumbers').onclick=()=>{
+    const input=$('#recipientNumbers')
+    if (!input.value.trim() || recipients().error) {
+      updateDial()
+      input.focus()
+      return
+    }
+    for (const number of mobileList(input.value)) addChoice(number,true)
+    input.value=''
+    input.dispatchEvent(new Event('input',{bubbles:true}))
+    input.focus()
+  }
+  picker.hidden=!navigator.contacts?.select || !window.isSecureContext
+  picker.onclick=async()=>{
+    picker.disabled=true
+    try {
+      const choices=await pickMobiles(navigator.contacts)
+      for (const number of choices) addChoice(number,false)
+      $('#pickerStatus').textContent=choices.length?'Tick the numbers you want to call.':'No supported Indian mobile numbers selected.'
+    } catch(err) {
+      if (err.name!=='AbortError') $('#pickerStatus').textContent='Contact selection unavailable. Type or paste numbers instead.'
+    } finally {picker.disabled=false}
+  }
   const desk=$('#preview').closest('section')
   const tag=desk.querySelector('.tag'), help=desk.querySelector('p')
   const intro=originalText(help)
   const tip=$('#preview').nextElementSibling
   function recipients() {
     const saved=contacts.filter((c,i)=>$('#tester'+i)?.checked)
-    const text=$('#recipientNumbers')?.value.trim()||''
-    const typed=text ? text.split(',').map(indianMobile) : []
-    const selected=[...saved,...typed.map(number=>({number,label:number}))]
-    let error=''
-    if (typed.includes('')) error='Enter a 10-digit Indian mobile number, with or without +91.'
-    else if (new Set(typed).size!==typed.length) error='Remove duplicate mobile numbers.'
-    else if (selected.length>(single?1:5)) error=single?'Choose one recipient.':'Choose up to five recipients.'
-    return {selected,error}
+    try {
+      const checked=[...picked.querySelectorAll('input:checked')].map(el=>el.value)
+      const typed=mobileList([$('#recipientNumbers').value,...checked].join(','))
+      const selected=[...saved,...typed.map(number=>({number,label:number}))]
+      if (selected.length>5) throw Error('Choose up to five recipients.')
+      return {selected,error:''}
+    } catch(err) {return {selected:[],error:err.message}}
   }
   let verified=false
   const loaded=Date.now()
@@ -512,14 +557,6 @@ async function setup(config) {
       $('#phoneInfo').textContent=err.message
     }
   },$('#checkCampaign'))
-  numbers.oninput=e=>{
-    const input=$('#recipientNumbers')
-    if (single && input) {
-      if (e.target===input) {
-        for (const radio of numbers.querySelectorAll('input[type=radio]')) radio.checked=false
-      } else input.value=''
-    }
-  }
   agree.onchange=updateDial
   $('#brief').oninput=e=>{
     if (inPhoneMode() && e.target!==agree) {
@@ -547,11 +584,10 @@ async function setup(config) {
     agree.checked=false
     $('#phoneSetup').hidden=!phone
     setStatus(phone?'Voice Agents setup':aiTesting?'AI testing':'Practice negotiation',!phone||!missing.length)
-    $('#bookingHint').hidden=phone || f.goal.value==='availability'
-    help.textContent=phone?(single?'Enter an Indian mobile number'+(contacts.length?' or choose a saved contact.':'.'):'Enter up to five Indian mobile numbers separated by commas.'):intro
+    help.textContent=phone?'Compare quotes from up to five vendors. Each selected number receives a separate call.':intro
     tip.innerHTML=phone?'<h3>Before calling</h3><p>Check that your campaign is active, retries are off and every recipient has agreed to the call.</p>':''
     if (phone) {
-      if (single) tip.textContent='One number per call. Add your request, then check setup and confirm permission.'
+      if (single) tip.textContent='Review every number and the vendor request. Confirm permission for each call.'
       $('#preview').replaceChildren()
       $('#hint').textContent=historyReady?'Calls use Sarvam credits. Campaign history saves recipient numbers, outcomes and prices.':'Set SUPABASE_URL and SUPABASE_SECRET_KEY on the server to save campaign history.'
       $('#phoneInfo').textContent=missing.length?'Set in .env and restart: '+missing.join(', '):single?'Ready for a callback check.':'Ready for a read-only campaign check.'
@@ -577,9 +613,12 @@ async function setup(config) {
       f.request.focus()
       return
     }
-    const brief=Object.fromEntries(new FormData(e.target))
-    brief.target=Number(brief.target||0)
-    brief.ceiling=Number(brief.ceiling||0)
+    const brief=currentBrief()
+    if (needsBudgetReview(brief)) {
+      f.request.focus()
+      return notice($('#budgetWarning').textContent)
+    }
+    if (!brief.request || brief.request.length>600) return notice('Keep the vendor request between 1 and 600 characters.')
     await task(async()=>{
       const phone=inPhoneMode()
       const {selected:chosen,error}=phone?recipients():{selected:[]}
@@ -662,11 +701,6 @@ async function parseBillFile(file) {
     if (!f.request.value.trim() && description && description.length+10<=f.request.maxLength) {
       f.request.value='Quote for '+description
       billDefaults.request=f.request.value
-    }
-    if (billAnchor.total && f.goal.value==='bargain' && !Number(f.target.value)) {
-      f.target.value=Math.round(billAnchor.total * 0.9)
-      billDefaults.target=f.target.value
-      $('#extras').open=true
     }
     $('#brief').dispatchEvent(new Event('input',{bubbles:true}))
     const clefText=billAnchor.clef?` · Clef check: ${billAnchor.clef.legibleProb}% legible`:''
@@ -950,6 +984,7 @@ async function play(path,data,cacheSuffix='') {
   try { await player.play() } catch { throw Error('Click playback to hear the clip.') }
 }
 
+let interpreted=null
 let pendingNote=false, pendingAudio, lastDetectedLang=''
 function voiceStatus(message) {
   $('#voiceStatus').hidden=!message
@@ -964,13 +999,13 @@ function invalidateNote(message) {
   $('#brief').dispatchEvent(new Event('input',{bubbles:true}))
 }
 
-async function interpretNote() {
+async function interpretNote(fromVoice=true) {
   const form=$('#brief'), f=form.elements
-  const text=$('#summary').value.trim()
+  const text=f.request.value.trim()
   if (!text) throw Error('Enter what you heard or record another request.')
   invalidateNote('Understanding your request with Sarvam 105B…')
   $('#retryBrief').disabled=true
-  $('#summary').readOnly=true
+  f.request.readOnly=true
   try {
     const before=new FormData(form)
     const {fields}=await api('brief',{text})
@@ -982,24 +1017,21 @@ async function interpretNote() {
     if (!fields.request?.trim()) throw Error('Please include the product or service you need.')
     const goal=Array.from(f.goal).find(radio=>radio.value===fields.goal)
     if (!goal) throw Error('Choose a goal for your request.')
-    if (billAnchor) resetBill()
-    for (const key of ['request','persona','locality','date','start','end','target','ceiling']) {
-      f[key].value=fields[key]||''
-    }
+    if (fromVoice && billAnchor) resetBill()
+    interpreted={text,fields}
     goal.checked=true
     goal.dispatchEvent(new Event('change'))
-    $('#detectedGoal').hidden=false
-    $('#extras').open=!!(fields.date||fields.locality||fields.target||fields.ceiling||fields.start||fields.end)
+    $('#detectedGoal').hidden=!fromVoice
     pendingNote=false
     form.dispatchEvent(new Event('input',{bubbles:true}))
-    const langTag=lastDetectedLang && lastDetectedLang!=='unknown' ? ` (${lastDetectedLang})` : ''
+    const langTag=fromVoice && lastDetectedLang && lastDetectedLang!=='unknown' ? ` (${lastDetectedLang})` : ''
     voiceStatus(fields.clarification || `Ready to start${langTag} · ${goalName()}`)
   } catch (err) {
-    voiceStatus('Your transcript is saved here. Edit it or tap Interpret again.')
+    voiceStatus('Review your request or try interpreting it again.')
     throw err
   } finally {
     $('#retryBrief').disabled=false
-    $('#summary').readOnly=false
+    f.request.readOnly=false
   }
 }
 
@@ -1008,18 +1040,19 @@ async function recognizeNote() {
   mic.disabled=true
   $('#retryAudio').hidden=true
   $('#retryBrief').disabled=true
-  $('#spoken').hidden=true
+  $('#engineBadge').hidden=true
   invalidateNote('Listening back with Sarvam Dictate & Saaras…')
   try {
     const {text, language, engine}=await api('transcribe?lang=unknown',pendingAudio)
     lastDetectedLang=language||''
     markSetupModel(engine||'dictate')
-    $('#summary').value=text
+    interpreted=null
+    $('#request').value=text
+    $('#brief').dispatchEvent(new Event('input',{bubbles:true}))
     if ($('#engineBadge')) {
       $('#engineBadge').textContent=engine?.startsWith('dictate')?'Sarvam Dictate':'Sarvam Saaras v4'
       $('#engineBadge').hidden=false
     }
-    $('#spoken').hidden=false
     pendingAudio=null
   } catch (err) {
     $('#retryAudio').hidden=false
@@ -1042,7 +1075,7 @@ async function microphone(button) {
   const finish=await capture(()=>recording?.(), !token, levels=>updateWaveBars(waveEl, levels))
   if (!token) {
     $('#retryAudio').hidden=true
-    $('#spoken').hidden=true
+    $('#engineBadge').hidden=true
     pendingAudio=null
     invalidateNote('Recording… Speak clearly, then pause 3 seconds or tap Stop.')
   }
@@ -1065,7 +1098,7 @@ async function microphone(button) {
         await recognizeNote()
       }
     } catch(e) {
-      if (!token && !pendingAudio && $('#spoken').hidden)
+      if (!token && !pendingAudio && $('#engineBadge').hidden)
         voiceStatus('Could not read the clip. Check your microphone and try again.')
       notice(e.message)
     } finally {

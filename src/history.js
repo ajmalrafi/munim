@@ -8,7 +8,7 @@ export function report(run) {
   const {request,locality,date,start,end,goal,target,ceiling,persona}=run.brief
   return {
     id:run.historyId,created:run.created,request:request||'Service enquiry',locality,date,start,end,goal,target,ceiling,persona,
-    mode:run.config.single?'Single call':'Campaign',
+    mode:run.config.single && run.calls.length===1?'Single call':'Campaign',
     campaign:run.config.campaign||null,cohort:run.cohort||null,
     status:run.uncertain?'Submission uncertain':run.interrupted?'Monitoring ended':
       run.calls.some(c=>c.stage==='dialing')?'In progress':'Complete',
@@ -17,10 +17,10 @@ export function report(run) {
       const attempt=c.attempts?.at(-1)
       const verified=r.finalQuote!=null && q?.phase==='confirmed' && r.finalQuote===q.amount
       const outcome=c.reason==='Voicemail'?'Voicemail':attempt?.outcome||
-        (q?'Answered':c.stage==='dialing'?'Pending':c.reason||'Unknown')
+        (q?'Answered':run.uncertain && !c.attemptId?'Submission uncertain':c.stage==='dialing'?'Pending':c.reason||'Unknown')
       return {
         number:run.config.numbers[c.id],outcome,attempts:(c.attempts||[]).map(a=>({...a})),
-        duration:attempt?.duration??null,attemptId:attempt?.id||run.attemptId||null,
+        duration:attempt?.duration??null,attemptId:attempt?.id||c.attemptId||null,
         opening:q?.opening??r.initialQuote,quoted:q?.amount??q?.opening??c.total??null,
         verified:verified?r.finalQuote:null,savings:verified?r.savedRupees:null,
         slot:r.earliestSlot,fees:r.hiddenChargesCaught,availability:c.availability||null,

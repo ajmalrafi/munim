@@ -57,7 +57,6 @@ export function contacts(config) {
 export function select(config,selection) {
   if (!Array.isArray(selection) || !selection.length || selection.length>5)
     throw Error('Enter or select between one and five recipients.')
-  if (config.single && selection.length!==1) throw Error('Choose one recipient for a single call.')
   const numbers=selection.map(item=>{
     if (typeof item==='string') {
       const saved=config.numbers.find(n=>contact(n).id===item)
@@ -140,22 +139,30 @@ function variables(run,c) {
 export async function launch(run,config) {
   const {numbers}=config
   if (config.single) {
-    if (numbers.length!==1 || run.calls.length!==1) throw Error('A single call requires one contact.')
+    if (!numbers.length || numbers.length>5 || numbers.length!==run.calls.length) throw Error('Check the recipient list.')
     const path='outbounds/v1/orgs/'+config.org+'/workspaces/'+config.workspace+'/outbounds'
-    const payload={
-      app_config:{
-        app_id:config.app,app_version:config.version,app_type:'agent',
-        connection_config:{connection_id:config.connection,agent_phone_number:config.caller},
-        agent_variables:variables(run,run.calls[0]),
-        app_overrides:{initial_bot_message:"Hello, I'm Munim, a customer's AI assistant. I have a short enquiry. The customer may listen to the recording. May I proceed and record?"}
-      },
-      user_config:{user_phone_number:numbers[0]}
+    const submissions=await Promise.allSettled(run.calls.map(async c=>{
+      const payload={
+        app_config:{
+          app_id:config.app,app_version:config.version,app_type:'agent',
+          connection_config:{connection_id:config.connection,agent_phone_number:config.caller},
+          agent_variables:variables(run,c),
+          app_overrides:{initial_bot_message:"Hello, I'm Munim, a customer's AI assistant. I have a short enquiry. The customer may listen to the recording. May I proceed and record?"}
+        },
+        user_config:{user_phone_number:numbers[c.id]}
+      }
+      // This POST dials immediately. Never retry an ambiguous submission.
+      const result=await (await request(config,path,payload,run.signal)).json()
+      if (!result.attempt_id) throw Error('Missing attempt ID. Check call logs before dialing again.')
+      c.attemptId=result.attempt_id
+    }))
+    const failed=submissions.filter(r=>r.status==='rejected')
+    if (failed.length===submissions.length) throw failed[0].reason
+    if (failed.length) {
+      run.uncertain=true
+      for (const c of run.calls) if (!c.attemptId) c.progress='Submission uncertain. Check call logs before retrying.'
     }
-    // This POST dials immediately. Never retry an ambiguous submission.
-    const result=await (await request(config,path,payload,run.signal)).json()
-    if (!result.attempt_id) throw Error('Missing attempt ID. Check call logs before dialing again.')
-    run.attemptId=result.attempt_id
-    run.notice='Single call submitted · waiting for call results'
+    run.notice=failed.length?'Some submissions are uncertain. Check Sarvam call logs.':'Submitted. Waiting for call results.'
     return
   }
   const users=run.calls.map(c=>{
@@ -270,7 +277,7 @@ function analytics(config) {
 }
 
 export async function sync(run,config) {
-  if (run.syncing || (!run.cohort && !run.attemptId) || run.signal.aborted) return
+  if (run.syncing || (!run.cohort && !run.calls.some(c=>c.attemptId)) || run.signal.aborted) return
   const open=run.calls.filter(c=>c.stage==='dialing')
   if (!open.length) return
   run.syncing=true
@@ -293,11 +300,11 @@ export async function sync(run,config) {
       run.processing=false
       run.rejected=info.result?.rejected_records||0
     }
-    if (!run.attemptId) query.set('filter_conditions',JSON.stringify([{field:'cohort_id',operator:'equals',value:run.cohort}]))
+    if (run.cohort) query.set('filter_conditions',JSON.stringify([{field:'cohort_id',operator:'equals',value:run.cohort}]))
     const payload=await get('attempts?'+query)
     const items=Array.isArray(payload?.items)?payload.items:[]
     const updates=await Promise.allSettled(open.map(async c=>{
-      const matches=run.attemptId ? items.filter(a=>a.attempt_id===run.attemptId) :
+      const matches=!run.cohort ? items.filter(a=>c.attemptId && a.attempt_id===c.attemptId) :
         items.filter(a=>a.campaign_id===config.campaign && a.cohort_id===run.cohort &&
         a.user_identifier===c.remoteId)
       matches.sort((a,b)=>(Number(a.retry_attempt)||0)-(Number(b.retry_attempt)||0) ||
@@ -311,7 +318,7 @@ export async function sync(run,config) {
       run.notice='Some call details are delayed. Checking again in 10 seconds.'
       return
     }
-    run.notice=run.rejected?'Some contacts rejected · check Sarvam campaign':
+    run.notice=run.uncertain?'Some submissions are uncertain. Check Sarvam call logs before retrying.':run.rejected?'Some contacts rejected · check Sarvam campaign':
       run.calls.some(c=>c.stage==='dialing')?'Waiting for call results · checking every 10 seconds':'Call review complete'
   } catch {
     run.notice='Analytics delayed · check Voice Agents dashboard'

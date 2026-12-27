@@ -13,7 +13,7 @@ import {active, todayIST, validateBrief, scope, join, negotiate, eligibility, bo
 const sessions = new Map()
 const staticAssets = [
   'languages.js','i18n.js',...localeFiles,
-  'index.html','app.js','style.css','mic.js','phone.js','history.js',
+  'index.html','app.js','style.css','mic.js','phone.js','request.js','history.js',
   'manifest.webmanifest','sw.js',
   'icon.svg','microphone.svg','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png'
 ]

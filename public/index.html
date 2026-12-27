@@ -51,10 +51,10 @@
   <h2 id="guideTitle">How it works</h2>
   <ol>
     <li><strong>Your request</strong><p>Speak to detect the goal automatically, or type your request and choose a goal.</p></li>
-    <li><strong>Call vendors</strong><p>Enter a number, check setup and confirm permission before dialing.</p></li>
+    <li><strong>Call vendors</strong><p>Add up to five numbers, review the request and confirm permission before dialing.</p></li>
     <li><strong>Practice negotiation</strong><p>Practice with manual replies. No calls are placed.</p></li>
     <li><strong>AI testing</strong><p>Open Settings to test voice and text in vendor rooms using Sarvam credits.</p></li>
-    <li><strong>Quote comparison</strong><p>Add a date and both times to enable booking.</p><p>A booking needs separate approval from the vendor.</p></li>
+    <li><strong>Quote comparison</strong><p>Include a date and time window in your request to enable booking in vendor rooms.</p><p>A booking needs separate approval from the vendor.</p></li>
   </ol>
   <p id="voiceSetupHint" hidden>Manual replies only. Add SARVAM_API_KEY to .env and restart to enable voice.</p>
   <small>Real outbound calls use Sarvam credits. No browser tabs needed.</small>
@@ -76,13 +76,25 @@
             <option value="practice">Practice negotiation</option>
           </select>
         </label>
-        <fieldset id="recipients" hidden disabled></fieldset>
+        <fieldset id="recipients" hidden disabled>
+          <legend>Vendors</legend>
+          <label for="recipientNumbers">Enter up to five Indian mobile numbers, one per line or separated by commas.</label>
+          <textarea id="recipientNumbers" rows="2" maxlength="150" dir="ltr" inputmode="tel" autocomplete="off" placeholder="+91 98765 43210" aria-describedby="recipientError"></textarea>
+          <div class="numberActions">
+            <button type="button" id="addNumbers">Add to list</button>
+            <button type="button" id="pickContacts" hidden>Select phone contacts</button>
+          </div>
+          <small id="pickerStatus" role="status"></small>
+          <div id="pickedNumbers"></div>
+          <div id="savedNumbers"></div>
+          <small id="recipientError" role="status"></small>
+        </fieldset>
         <div id="testingBanner" hidden>
           <strong>AI testing</strong>
           <p>Voice and text use Sarvam credits. No phone calls.</p>
           <button type="button" id="exitTesting">Exit AI testing</button>
         </div>
-        <div class="row requestHead"><h2><label for="request">Your request</label></h2><small id="count" translate="no" dir="ltr">0 / 600</small></div>
+        <div class="row requestHead"><h2><label for="request">Your request</label></h2><small id="count" translate="no" dir="ltr">0 / 1000</small></div>
         <div class="voiceStage" hidden>
           <div id="voiceWaves" class="voiceWaves" aria-hidden="true">
             <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
@@ -96,11 +108,7 @@
           <p id="voiceHint">Tap Speak request, describe any product or service, then pause 3 seconds or tap Stop.</p>
           <p id="voiceStatus" role="status" aria-live="polite" hidden></p>
           <button type="button" id="retryAudio" hidden>Retry recording upload</button>
-          <div id="spoken" hidden>
-            <div class="row"><label for="summary">What Munim heard · private</label><span id="engineBadge" class="pill audit" hidden></span></div>
-            <textarea id="summary" rows="2" dir="auto" maxlength="1000"></textarea>
-            <button type="button" class="link" id="retryBrief">Interpret again</button>
-          </div>
+          <span id="engineBadge" class="pill audit" hidden></span>
 
           <div id="setupStack" class="stackBar" aria-label="Integrated Sarvam AI models" hidden>
             <span class="svc" data-svc="dictate">Dictate</span>
@@ -115,8 +123,16 @@
             <span class="svc" data-svc="content-studio">Content Studio</span>
           </div>
         </div>
-        <textarea id="request" name="request" dir="auto" maxlength="600" rows="3" placeholder="e.g. Ask wholesalers for a quote on 50 teak chairs, including GST and delivery to Pune." aria-describedby="requestError"></textarea>
+        <textarea id="request" name="request" dir="auto" maxlength="1000" rows="4" placeholder="e.g. Ask wholesalers for a quote on 50 teak chairs, including GST and delivery to Pune." aria-describedby="requestError requestHelp"></textarea>
         <small id="requestError" role="alert" hidden>Speak your request or type it first.</small>
+        <small id="requestHelp">Include location, timing and budget here. Example: 100 samosas in Pune, tomorrow 10:00-13:00, budget 1000-2000. Leave timing out if flexible.</small>
+        <button type="button" class="link" id="retryBrief" hidden>Interpret with AI (uses credits)</button>
+        <div id="requestPreview" role="status" hidden>
+          <strong>Vendor request</strong>
+          <p dir="auto" data-user-text id="vendorRequest"></p>
+          <small id="privateTerms" data-user-text></small>
+          <small id="budgetWarning" hidden>Check the price in the vendor request. Write a private limit as “budget 2000” or use AI interpretation before continuing.</small>
+        </div>
         <fieldset class="goals">
           <legend>Goal <small id="detectedGoal" hidden>Detected from voice</small></legend>
           <div>
@@ -125,13 +141,6 @@
             <label><input type="radio" name="goal" value="availability"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-12 5 2 2 4-4"/></svg>Availability</label>
           </div>
         </fieldset>
-        <div class="preferences">
-          <label>Negotiation tone<select name="persona">
-            <option value="balanced">Balanced (Friendly &amp; firm)</option>
-            <option value="polite">Polite (Soft &amp; respectful)</option>
-            <option value="desi_uncle">Desi Uncle (Direct &amp; skeptical)</option>
-          </select></label>
-        </div>
         <div class="voicePref">
           <label for="voiceOutput">Agent voice
             <select id="voiceOutput">
@@ -142,21 +151,7 @@
           </label>
         </div>
         <small id="hint"></small>
-        <details id="extras">
-          <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h5m4 0h9M3 16h10m4 0h4"/><circle cx="10" cy="8" r="2"/><circle cx="15" cy="16" r="2"/></svg><span>Location, timing &amp; budget</span><small>Optional</small></summary>
-          <small id="bookingHint">Add a date and both times to enable booking.</small>
-          <label>Location<input name="locality" maxlength="100" placeholder="Area or delivery city"></label>
-          <div class="times">
-            <label>Date<input name="date" type="date"></label>
-            <label>From · IST<input name="start" type="time"></label>
-            <label>To · IST<input name="end" type="time"></label>
-          </div>
-          <div class="pair">
-            <label>Target (₹)<input name="target" type="number" min="0" max="100000000" placeholder="Optional"></label>
-            <label>Private limit (₹)<input name="ceiling" type="number" min="0" max="100000000" placeholder="Optional"></label>
-          </div>
-          <small>Your limit stays private. A target is used only when bargaining.</small>
-        </details>
+
 
         <details id="sarvamOpts">
           <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 2.5 6 5.5 2-5.5 2.5L9 21l-2-6.5L2 12l5-2zM18 2v6m-3-3h6"/></svg><span>Sarvam AI power-ups</span></summary>
@@ -556,7 +551,7 @@
                 <span class="modeBadge opt">On-demand</span>
               </div>
               <h3 class="reveal r2">Voice Agents</h3>
-              <p class="reveal r3">Call one Indian mobile number in single-call mode, or enter up to five recipients in campaign mode.</p>
+              <p class="reveal r3">Compare prices from up to five Indian mobile numbers in one request.</p>
               <div class="reveal r4 chapterTry"><strong>Try it in the demo:</strong> Choose <em>Call vendors</em> to verify your campaign and dial.</div>
             </div>
             <div class="reveal r3 chapterVisual" aria-hidden="true">

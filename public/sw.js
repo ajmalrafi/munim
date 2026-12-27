@@ -6,6 +6,7 @@ const SHELL_ASSETS = [
   '/app.js',
   '/mic.js',
   '/phone.js',
+  '/request.js',
   '/history.js',
   '/languages.js',
   '/i18n.js',

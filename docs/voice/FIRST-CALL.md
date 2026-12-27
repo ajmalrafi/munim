@@ -10,11 +10,11 @@ On Windows after a reboot, run `npm start` and then `npm run voice:connect` in a
 
 **First milestone:** one authorised tester answers an outbound call, agrees to a quote and sees the same rupees and time on the dashboard. Run `node --test tests/phone-flow.test.js` to check the flow locally with simulated speech, dialing and tool responses.
 
-## Immediate single-call mode
+## Immediate direct calls
 
 Set `VOICE_DIAL_MODE=single`, `VOICE_CONNECTION_ID` and the rented `VOICE_CALLER_NUMBER` in international format. Skip campaign creation and scheduling. Use a committed product-neutral agent with both HTTPS tools. The original AC test agent v1 has a fixed AC greeting and is blocked.
 
-Use Munim’s `POST /phone/check` for a no-dial reachability check. It verifies both paths reach this process. It cannot inspect the published agent’s tool URLs, credentials or prompt. Verify those separately. Only after explicit approval, use Munim’s `POST /start` for a single consenting recipient. It registers the private target and ceiling before dialing immediately. A standalone provider request with a fresh UUID bypasses that registration. A negotiation for 100 samosas with a desired ₹1,000–₹2,000 total uses bargain mode, target ₹1,000 and private ceiling ₹2,000.
+Use Munim’s `POST /phone/check` for a no-dial reachability check. It verifies both paths reach this process. It cannot inspect the published agent’s tool URLs, credentials or prompt. Verify those separately. Only after explicit approval, use Munim’s `POST /start` for up to five consenting recipients. Each number receives a separate direct call with its own callback reference. For the first test, select one number. Munim registers the private target and ceiling before dialing immediately. A standalone provider request with a fresh UUID bypasses that registration. A negotiation for 100 samosas with a desired ₹1,000–₹2,000 total uses bargain mode, target ₹1,000 and private ceiling ₹2,000.
 
 ## Which credential does what?
 
