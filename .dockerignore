@@ -1,3 +1,4 @@
+# Allowlist only the files required by Dockerfile
 **
 !Dockerfile
 !package.json
@@ -5,6 +6,23 @@
 !src/**
 !public/
 !public/**
+
+# Never include secrets, local history, logs, or editor/OS artifacts
+# even if placed inside an allowlisted directory
 **/.env
 **/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
 **/*.log
+**/*.tmp
+**/*.swp
+**/*.swo
+**/*~
+**/node_modules
+**/.munim-history
+**/.vercel
+**/.DS_Store
+**/Thumbs.db
+**/Desktop.ini
