@@ -174,16 +174,46 @@ export async function launch(run,config) {
   run.notice=result.result?.rejected_records?'Some contacts rejected. Check campaign results.':'Cohort submitted · waiting for call results'
 }
 
+function disposition(a) {
+  const status=String(a.connectivity_status||'').toLowerCase()
+  const reason=[status,a.failure_reason,a.disconnect_reason,a.ended_by].join(' ').toLowerCase().replace(/[_-]/g,' ')
+  if (/voicemail|voice mail|answering machine/.test(reason)) return 'Voicemail'
+  if (/wrong number|invalid number|invalid phone|unallocated|number does not exist|no such number/.test(reason)) return 'Wrong number'
+  if (/unreachable|not reachable|out of coverage|switched off|out of service|not in service/.test(reason)) return 'Unreachable'
+  if (/busy/.test(reason)) return 'Busy'
+  if (/no answer|not answered|unanswered|no pickup|ring timeout/.test(reason)) return 'No answer'
+  if (/rejected|declined/.test(reason)) return 'Declined'
+  if (status==='connected') return 'Answered'
+  if (/cancel/.test(reason)) return 'Cancelled'
+  return status==='failed'?'Failed':a.end_datetime?'Unknown':'Pending'
+}
+
+function recordAttempt(c,a) {
+  const attempts=c.attempts??=[]
+  let item=attempts.find(item=>item.id===a.attempt_id)
+  if (!item) {
+    item={id:a.attempt_id}
+    attempts.push(item)
+  }
+  const seconds=a.duration_in_seconds
+  Object.assign(item,{outcome:disposition(a),started:a.start_datetime||a.attempted_at||null,
+    ended:a.end_datetime||null,language:a.language_name||null,
+    duration:Number.isFinite(seconds)&&seconds>=0?seconds:null,
+    reason:typeof a.failure_reason==='string'?a.failure_reason.slice(0,200):null,
+    retry:Number(a.retry_attempt)||0})
+  return item
+}
+
 export async function applyAttempt(run,c,a,loadTranscript,analyze=review) {
   if (c.stage!=='dialing'||c.processed===a.attempt_id || !a.attempt_id) return
-  if (!a.end_datetime && !['busy','no_answer','failed'].includes(a.connectivity_status)) return
   const retries=Number(a.retry_attempt||0)
   if (retries < (c.retries||0)) return
   c.retries=retries
+  const item=recordAttempt(c,a)
+  if (!a.end_datetime && ['Pending','Answered'].includes(item.outcome)) return
   const status=a.connectivity_status
-  c.progress={busy:'Busy',no_answer:'No answer',connected:'Connected',failed:'Call failed'}[status]||'Unreachable'
-  if (/voicemail|answering.machine/i.test([a.failure_reason,a.ended_by,a.disconnect_reason].join(' ')))
-    return endCall(c,'Voicemail')
+  c.progress=item.outcome
+  if (['Wrong number','Voicemail'].includes(item.outcome)) return endCall(c,item.outcome)
   if (status==='connected' && !a.interaction_id) {
     c.progress='Waiting for interaction ID'
     return
@@ -202,6 +232,11 @@ export async function applyAttempt(run,c,a,loadTranscript,analyze=review) {
   }
   c.turns=messages.filter(t=>['assistant','user'].includes(t.role) && typeof t.content==='string')
     .map(t=>({speaker:t.role==='user'?c.name:'Munim',text:t.content}))
+  if (!c.liveQuote?.opening && c.turns.some(t=>t.speaker===c.name &&
+    /^(?:(?:sorry|no|sir|ji|नहीं|जी)[ ,.!।]*)*(?:(?:this is (?:a |the )?|you (?:have )?(?:got|dialed|dialled) (?:the )?)?wrong number|galat (?:number|no\.)|गलत (?:नंबर|नम्बर)|रॉन्ग नंबर)(?:$|[ ,.!।])/i.test(t.text.trim()))) {
+    item.outcome='Wrong number'
+    return endCall(c,'Wrong number')
+  }
   c.finished=Date.parse(/Z|[+-]\d\d:\d\d$/.test(a.end_datetime)?a.end_datetime:a.end_datetime+'Z')
   if (!Number.isFinite(c.finished)) return endCall(c,'Unknown call time')
   c.interaction=a.interaction_id
@@ -223,7 +258,7 @@ export async function applyAttempt(run,c,a,loadTranscript,analyze=review) {
     if (c.expires && q?.until) c.expires=Math.min(c.expires,q.until)
     if (c.mismatch) c.progress='Transcript conflict · review'
     c.reviewStatus='Sarvam 105B'
-    if (audit.voicemail && c.turns.length===0) c.reason='Voicemail'
+    if (audit.voicemail) item.outcome='Voicemail'
   } catch {
     c.reviewStatus='Review unavailable'
     endCall(c,'Transcript needs review')
@@ -261,13 +296,21 @@ export async function sync(run,config) {
     if (!run.attemptId) query.set('filter_conditions',JSON.stringify([{field:'cohort_id',operator:'equals',value:run.cohort}]))
     const payload=await get('attempts?'+query)
     const items=Array.isArray(payload?.items)?payload.items:[]
-    await Promise.all(open.map(async c=>{
-      const attempt=run.attemptId ? items.find(a=>a.attempt_id===run.attemptId) :
+    const updates=await Promise.allSettled(open.map(async c=>{
+      const matches=run.attemptId ? items.filter(a=>a.attempt_id===run.attemptId) :
         items.filter(a=>a.campaign_id===config.campaign && a.cohort_id===run.cohort &&
-        a.user_identifier===c.remoteId).sort((a,b)=>(Number(b.retry_attempt)||0)-(Number(a.retry_attempt)||0))[0]
+        a.user_identifier===c.remoteId)
+      matches.sort((a,b)=>(Number(a.retry_attempt)||0)-(Number(b.retry_attempt)||0) ||
+        String(a.attempted_at||a.start_datetime).localeCompare(String(b.attempted_at||b.start_datetime)))
+      for (const older of matches.slice(0,-1)) if (older.attempt_id) recordAttempt(c,older)
+      const attempt=matches.at(-1)
       if (attempt) await applyAttempt(run,c,attempt,id=>get('transcripts/'+encodeURIComponent(id)))
       else if (!c.liveQuote && Date.now()-run.created>10*60000) endCall(c,'No result after 10 min · check call logs')
     }))
+    if (updates.some(result=>result.status==='rejected')) {
+      run.notice='Some call details are delayed. Checking again in 10 seconds.'
+      return
+    }
     run.notice=run.rejected?'Some contacts rejected · check Sarvam campaign':
       run.calls.some(c=>c.stage==='dialing')?'Waiting for call results · checking every 10 seconds':'Call review complete'
   } catch {

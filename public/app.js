@@ -1,6 +1,7 @@
 import {initLanguage, originalText, t} from './i18n.js'
 import {capture} from './mic.js'
 import {indianMobile} from './phone.js'
+import {initHistory} from './history.js'
 
 const $ = s=>document.querySelector(s)
 const escape = value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
@@ -17,6 +18,8 @@ function roomToken() {
   return /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(hash) ? hash.toLowerCase() : ''
 }
 const token = roomToken()
+$('#historyButton').hidden=!!token
+initHistory(api)
 const VOICE_PREF_KEY = 'munim.selectedVoice'
 const DEFAULT_VOICE = 'builtin:shubh'
 const CREATE_VOICE_VALUE = '__create__'
@@ -444,7 +447,7 @@ async function setup(config) {
   f.request.setAttribute('aria-required','true')
 
   const rooms=()=>{$('#preview').innerHTML=names.map((name,i)=>`<div class="vendor row">${avatar(i)}<strong>${name}</strong><small>Room 0${i+1}</small></div>`).join('')}
-  const {missing,contacts,cooldown,single,dialingAllowed=true}=config.phone
+  const {missing,contacts,cooldown,single,dialingAllowed=true,historyReady=true}=config.phone
   if (single) $('#checkCampaign').textContent='Check single-call setup'
   const mode=$('#mode'), dial=$('#start'), agree=$('#consent')
   const desk=$('#preview').closest('section')
@@ -473,9 +476,9 @@ async function setup(config) {
       $('#recipientError').textContent=error
       $('#recipientNumbers').setAttribute('aria-invalid',String(!!error))
     }
-    if (!dialingAllowed) {
+    if (!historyReady || !dialingAllowed) {
       dial.disabled=true
-      dial.textContent='Outbound calls disabled'
+      dial.textContent=historyReady?'Outbound calls disabled':'Set up campaign storage first'
       return
     }
     dial.disabled=!!error || !verified || !n || !agree.checked || remaining()>0
@@ -541,7 +544,7 @@ async function setup(config) {
           maxlength="${single?22:120}" placeholder="+91 98765 43210" aria-describedby="recipientError">
         <small id="recipientError" role="status"></small>`+contacts.map((c,i)=>`<label class="contact">
         <input type="${single?'radio':'checkbox'}" name="tester" id="tester${i}"><strong><bdi data-user-text>${escape(c.label)}</bdi></strong><small>Contact ${i+1}</small></label>`).join('')
-      $('#hint').textContent='Real outbound calls use Sarvam credits. No browser tabs needed.'
+      $('#hint').textContent=historyReady?'Calls use Sarvam credits. Campaign history saves recipient numbers, outcomes and prices.':'Set SUPABASE_URL and SUPABASE_SECRET_KEY on the server to save campaign history.'
       $('#phoneInfo').textContent=missing.length?'Set in .env and restart: '+missing.join(', '):single?'Ready for a callback check.':'Ready for a read-only campaign check.'
       $('#checkCampaign').disabled=!!missing.length
       updateDial()
@@ -573,6 +576,7 @@ async function setup(config) {
       const phone=mode.value==='phone'
       const {selected:chosen,error}=phone?recipients():{selected:[]}
       if (error) throw Error(error)
+      if (phone && !historyReady) throw Error('Set up campaign history before calling.')
       if (phone && !dialingAllowed) throw Error('Outbound calls are disabled on this server.')
       if (phone && (!verified || !chosen.length || !agree.checked)) throw Error('Check phone setup, select a contact and confirm permission.')
       if (phone && !confirm(t('Place real calls to {0}?',chosen.map(c=>c.label).join(', '))+'\n'+
@@ -814,12 +818,12 @@ function customer() {
   const subLang=state.subtitleLang||'en-IN'
   const advModel=state.advisorModel||'gemma4'
   return `<div class="pagehead row"><div><span class="eyebrow">Vendor desk</span><h1>${state.goal==='availability'?'Availability':state.goal==='quote'?'Vendor quotes':'Live negotiations'}</h1></div>
-    <div class="deskActions">${active?'<button data-action="stop">Stop all</button>':''} <button data-action="cowork">Copy Cowork brief</button> <button data-action="delete">End & clear</button></div></div>
+    <div class="deskActions">${active?'<button data-action="stop">Stop all</button>':''} <button data-action="cowork">Copy Cowork brief</button> <button data-action="delete">${state.phone?'Leave live view':'End & clear'}</button></div></div>
     ${state.live?'<details id="models"><summary>Sarvam AI</summary>'+renderStackBar(state.usedModels)+'</details>':''}
     <div class="terms"><bdi data-user-text>${escape(state.scope)}</bdi> <strong>${[state.brief.target?'Target '+price(state.brief.target):'',state.brief.ceiling?'Private limit '+price(state.brief.ceiling):''].filter(Boolean).join(' · ')}</strong></div>
     ${state.anchor?`<div class="anchorBanner"><strong>Document AI bill anchor (Sarvam Vision):</strong> ${escape(state.anchor.vendor||'Past bill')} · ${price(state.anchor.total)} ${state.anchor.summary?'· '+escape(state.anchor.summary):''}${state.anchor.items?.length?' · '+state.anchor.items.length+' line item(s) extracted':''}</div>`:''}
     ${booking()}
-    ${state.phone?`<div class="panel phoneResults" role="status"><strong>${escape(state.notice||'Waiting for campaign status')}</strong><p>Manage queued calls in Sarvam Voice Agents. Clearing this screen ends local monitoring only.</p></div>`:''}
+    ${state.phone?`<div class="panel phoneResults" role="status"><strong>${escape(state.notice||'Waiting for campaign status')}</strong><p>Results are saved in Campaigns. Leaving this view keeps monitoring active. Manage queued calls in Sarvam Voice Agents.</p><button data-action="history">View campaign history</button></div>`:''}
     ${state.live?`<div class="toolbar">
       <strong>Subtitles (Mayura):</strong>
       <select id="liveSubLang" aria-label="Subtitle language">
@@ -908,6 +912,7 @@ async function refresh(snapshot) {
   setStatus(state.phone?'Sarvam phone':state.live?'Sarvam live':'Rehearsal · No AI')
   const open=[...document.querySelectorAll('details[open]')].map(d=>d.id)
   const vendorCall=state.vendor!==undefined && state.calls[0]
+  $('#historyButton').hidden=!!vendorCall
   $('#room').innerHTML=vendorCall?vendor(vendorCall):customer()
   open.forEach(id=>{if ($('#'+id)) $('#'+id).open=true})
   const chat=$('.narrow .chat')
@@ -1148,8 +1153,9 @@ $('#room').onclick=event=>{
         return refresh(await api('translate',{target:$('#liveSubLang')?.value||'en-IN',roman:true}))
       case 'advise':
         return refresh(await api('advise',{model:$('#liveAdvisorModel')?.value||'gemma4'}))
+      case 'history': return $('#historyButton').click()
       case 'delete':
-        if (!confirm(t(state.phone?'Clear the local dashboard? This cannot cancel calls queued in Sarvam.':'Clear these rooms permanently?'))) return
+        if (!confirm(t(state.phone?'Leave this view? Calls and campaign history will continue.':'Clear these rooms permanently?'))) return
         clearAudioCache()
         await api('delete')
         location.replace('/')

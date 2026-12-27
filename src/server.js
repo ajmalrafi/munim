@@ -1,6 +1,7 @@
 import {localeFiles} from '../public/languages.js'
 import * as hooks from './sarvam/tools.js'
 import * as voice from './sarvam/campaign.js'
+import {historyStore,trackHistory} from './history.js'
 import {receipt,reconcile} from './quotes/receipt.js'
 import http from 'node:http'
 import {readFileSync} from 'node:fs'
@@ -12,7 +13,7 @@ import {active, todayIST, validateBrief, scope, join, negotiate, eligibility, bo
 const sessions = new Map()
 const staticAssets = [
   'languages.js','i18n.js',...localeFiles,
-  'index.html','app.js','style.css','mic.js','phone.js',
+  'index.html','app.js','style.css','mic.js','phone.js','history.js',
   'manifest.webmanifest','sw.js',
   'icon.svg','microphone.svg','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png'
 ]
@@ -33,6 +34,8 @@ const port = Number(sarvam.setting('PORT') || 4173)
 const host = sarvam.setting('HOST') || (process.env.PORT ? '0.0.0.0' : '127.0.0.1')
 const render = process.env.RENDER==='true' || Boolean(process.env.RENDER_EXTERNAL_HOSTNAME)
 const renderHost = process.env.RENDER_EXTERNAL_HOSTNAME
+const history=historyStore({render,url:sarvam.setting('SUPABASE_URL'),key:sarvam.setting('SUPABASE_SECRET_KEY'),
+  dir:process.env.MUNIM_HISTORY_DIR})
 const password = sarvam.setting('MUNIM_ADMIN_PASSWORD') || ''
 const privateDashboard = render || Boolean(password)
 const dialingAllowed = sarvam.setting('VOICE_ENABLE_CALLS')==='true' ||
@@ -123,25 +126,38 @@ async function start(brief,live,phone,approved,selection,extras={}) {
   if (run.voiceId) usedModels.add('content-studio')
   if (phone) {
     for (const c of calls) c.remoteId=randomUUID()
-    hooks.register(run)
     lastCampaign=Date.now()
     try {
       await preflight(config,run.signal)
+      trackHistory(run,history)
+      if (!await run.capture()) throw Error('Cannot save campaign history. Check database settings. No call submitted.')
     } catch (err) {
       lastCampaign=0
-      hooks.unregister(run)
       throw Error('Phone check failed before submission. '+err.message)
     }
+    hooks.register(run)
     try {await voice.launch(run,config)}
     catch (err) {
       // A timed-out POST can still result in a call. Keep callbacks bound
       // briefly but never resubmit the same request.
+      run.uncertain=true
+      await run.capture()
       setTimeout(()=>hooks.unregister(run),600000).unref()
       throw Error(err.message+' Check Sarvam call logs before retrying.')
     }
-    run.timer=setInterval(()=>voice.sync(run,config),10000)
+    const sync=async()=>{
+      if (run.syncing) return
+      await voice.sync(run,config)
+      const stored=await run.capture()
+      if (stored && run.calls.every(c=>c.stage!=='dialing')) {
+        clearInterval(run.timer)
+        if (sessions.get(owner)?.detached) cleanup(run)
+      }
+    }
+    run.timer=setInterval(sync,10000)
     run.timer.unref()
-    void voice.sync(run,config)
+    void run.capture()
+    void sync()
   }
   sessions.set(owner,{run})
   for (const call of calls) if (call.token) sessions.set(call.token,{run,call})
@@ -149,7 +165,11 @@ async function start(brief,live,phone,approved,selection,extras={}) {
 }
 
 function cleanup(run) {
-  if (run.phone) hooks.unregister(run)
+  if (run.phone) {
+    hooks.unregister(run)
+    run.interrupted=run.calls.some(c=>c.stage==='dialing')
+    void run.capture()
+  }
   clearInterval(run.timer)
   for (const call of run.calls) {
     call.controller?.abort()
@@ -194,7 +214,7 @@ function bestPeerQuote(run, currentCall) {
 
 function view({run,call}) {
   const {live,brief,booking,calls}=run
-  return {live,phone:run.phone,notice:run.notice,brief:call ? undefined : brief,scope:scope(brief),goal:brief.goal,bookable:!run.phone && (!brief.request || !!brief.start && brief.goal!=='availability'),vendor:call?.id,
+  return {live,phone:run.phone,notice:run.historyError?'History update failed. Retrying…':run.notice,brief:call ? undefined : brief,scope:scope(brief),goal:brief.goal,bookable:!run.phone && (!brief.request || !!brief.start && brief.goal!=='availability'),vendor:call?.id,
     booking:!call || booking?.id===call.id ? booking : undefined,
     advisorModel:run.advisorModel,
     voiceId:run.voiceId,
@@ -364,13 +384,23 @@ async function route(req,res) {
       models:sarvam.TOKEN_FACTORY_MODELS,
       voices:sarvam.BUILTIN_VOICES,
       phone:{
-        missing,single:sarvam.setting('VOICE_DIAL_MODE')==='single',dialingAllowed,
+        missing,single:sarvam.setting('VOICE_DIAL_MODE')==='single',dialingAllowed,historyReady:history.ready,
         contacts:voice.contacts(config),cooldown:Math.max(0,lastCampaign+600000-Date.now())
       }
     })
   }
   if (req.method!=='POST' || req.headers['x-munim']!=='browser') throw Error('Invalid request.')
   const data=await bodyOf(req)
+  if (path==='/history') {
+    if (!privateDashboard && !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress))
+      throw Error('Sign in to view campaign history.')
+    const page=await history.list(data.offset)
+    const monitored=new Set([...sessions.values()].map(s=>s.run.historyId))
+    for (const item of page.items) {
+      if (item.status==='In progress' && !monitored.has(item.id)) item.status='Last known results'
+    }
+    return send(page)
+  }
   if (path==='/phone/check' || path==='/start' && data.phone===true) {
     const allowedHost = render ? renderHost : sarvam.setting('PUBLIC_HOST')
     const hostOk = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(req.headers.host) || (allowedHost && req.headers.host === allowedHost)
@@ -430,7 +460,7 @@ async function route(req,res) {
     }))
   }
   const session=sessions.get(req.headers['x-munim-session'] || (!privateDashboard && req.headers.authorization))
-  if (!session) throw Error('Session expired. Start a new request.')
+  if (!session || session.detached) throw Error('Session expired. Start a new request.')
   const {run,call}=session
   expire(run)
   if (path==='/state') return send(view(session))
@@ -475,7 +505,9 @@ async function route(req,res) {
       }
     } else if (path==='/book' && selected) book(run,selected,data.revision)
     else if (path==='/delete') {
-      cleanup(run)
+      // Leaving the live view must not drop queued callbacks or stop history updates.
+      if (run.phone && (run.historyError || run.calls.some(c=>c.stage==='dialing'))) session.detached=true
+      else cleanup(run)
       return send({})
     } else throw Error('Unknown customer action.')
   } else if (path==='/join' && call.stage==='invited' && data.consent===true) {

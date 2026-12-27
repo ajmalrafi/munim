@@ -1,11 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {once} from 'node:events'
+import {mkdtemp,rm,writeFile,unlink} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 
 // No network outside loopback. Exercise the actual request handlers with
 // synthetic Sarvam responses, including a callback during the outbound POST.
 test('speech to registered single call, counter and ceiling with no live services',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'munim-report-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
   Object.assign(process.env,{
+    MUNIM_HISTORY_DIR:join(dir,'history'),SUPABASE_URL:'',SUPABASE_SECRET_KEY:'',
     SARVAM_API_KEY:'mock',VOICE_KEY:'mock',VOICE_ORG:'org',VOICE_WORKSPACE:'ws',
     VOICE_AGENT:'Munim-AC-Te-test',VOICE_AGENT_VERSION:'2',VOICE_DIAL_MODE:'single',VOICE_ENABLE_CALLS:'true',
     MUNIM_ADMIN_PASSWORD:'',
@@ -83,6 +89,10 @@ test('speech to registered single call, counter and ceiling with no live service
   assert.equal(dials,0)
   connected=true
   assert.equal((await post('/phone/check',{})).single,true)
+  // A file in place of the storage directory simulates a failed initial write.
+  await writeFile(process.env.MUNIM_HISTORY_DIR,'unavailable')
+  assert.match((await post('/start',payload)).error,/Cannot save campaign history/)
+  await unlink(process.env.MUNIM_HISTORY_DIR)
   assert.equal(dials,0)
   const {owner,error}=await post('/start',payload)
   assert.ok(owner,error)
@@ -107,4 +117,17 @@ test('speech to registered single call, counter and ceiling with no live service
   assert.deepEqual(await tool('get_lowest_live_quote',{}),{action:'ask_target',revision:2,amount_inr:1000})
   assert.equal(await price('all_in',2500,true),'stop')
   await post('/delete',{},owner)
+  let row
+  for (let i=0;i<30;i++) {
+    row=(await post('/history',{})).items[0]
+    if (row?.calls[0].detail==='Above limit') break
+    await new Promise(resolve=>setTimeout(resolve,10))
+  }
+  assert.equal(row.request,'100 samosas')
+  assert.equal(row.calls[0].number,'+919000000000')
+  assert.equal(row.calls[0].quoted,2500)
+  assert.equal(row.calls[0].verified,null)
+  assert.equal(row.calls[0].detail,'Above limit')
+  assert.doesNotMatch(JSON.stringify(row),/dial_ref|owner|VOICE_TOOL_SECRET/)
+  assert.match((await post('/state',{},owner)).error,/expired/)
 })

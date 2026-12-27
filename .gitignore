@@ -25,6 +25,7 @@ puppeteer_dev_chrome_profile*/
 *.tar.gz
 demo/
 .vercel/
+.munim-history/
 
 # OS & editor files
 .DS_Store

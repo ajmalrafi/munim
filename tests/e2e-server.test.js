@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createServer} from '../src/server.js'
+process.env.MUNIM_ADMIN_PASSWORD=''
+const {createServer}=await import('../src/server.js')
 
 async function withServer(fn) {
   const server = createServer()

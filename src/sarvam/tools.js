@@ -66,6 +66,12 @@ function counter(run,call,now) {
 // the original decision. A counter lookup reserves at most one question per revision.
 export function handleTool(name,input,now=Date.now()) {
   const entry=attempts.get(input?.dial_ref)
+  const result=applyTool(entry,name,input,now)
+  if (entry?.run.capture && entry.call.liveQuote) void entry.run.capture()
+  return result
+}
+
+function applyTool(entry,name,input,now) {
   if (!entry || typeof input.interaction_id!=='string' || !input.interaction_id.trim() ||
       input.interaction_id.length>200 || !Number.isInteger(input.revision)) return stop
   const {run,call}=entry

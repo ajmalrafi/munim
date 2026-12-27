@@ -6,6 +6,7 @@ const git = (...args) => execFileSync('git', args, {
 })
 const envFile = /(^|\/)\.env(?:\.(?!example$)|$)/i
 const patterns = [
+  /\bsb_secret_[a-zA-Z0-9_-]{16,}/,
   /\bsk[-_][a-zA-Z0-9_-]{20,}/,
   /\b(?:MUNIM_ADMIN_PASSWORD|SARVAM_API_KEY|VOICE_KEY|VOICE_TOOL_SECRET|api-subscription-key|x-api-key)["']?\s*[:=]\s*["']?[\w./+~=-]{20,}/i,
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/

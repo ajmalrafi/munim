@@ -9,6 +9,7 @@ test('one Render process protects the dashboard, handles tools and blocks outbou
   const origin='https://fixture.onrender.com'
   Object.assign(process.env,{
     RENDER:'true',RENDER_EXTERNAL_HOSTNAME:'fixture.onrender.com',
+    SUPABASE_URL:'',SUPABASE_SECRET_KEY:'',
     MUNIM_ADMIN_PASSWORD:password,VOICE_TOOL_SECRET:secret,
     VOICE_CALLBACK_ORIGIN:'https://old.invalid',VOICE_CALLBACK_PORT:'4175',
     VOICE_DIAL_MODE:'single',VOICE_TEST_NUMBERS:'+919000000000',
@@ -38,6 +39,8 @@ test('one Render process protects the dashboard, handles tools and blocks outbou
     }
   })
   assert.equal((await post('/transcribe',{},'')).status,401)
+  assert.equal((await post('/history',{},'')).status,401)
+  assert.match((await (await post('/history')).json()).error,/SUPABASE_URL/)
   assert.equal((await post('/start',{},'Bearer '+secret)).status,401)
   assert.equal((await post('/voice/record_quote')).status,401)
   for (const name of ['record_quote','get_lowest_live_quote']) {

@@ -9,7 +9,7 @@ From the project root in PowerShell, review the changes before committing. These
 ~~~powershell
 git switch -c render-ready
 git add -u
-git add docs/RENDER.md public/microphone.svg public/phone.js scripts/check-render.js scripts/connect-voice.ps1 tests/phone-flow.test.js tests/recipients.test.js tests/render.test.js tests/voice-webhook.test.js munim-voice-hooks
+git add docs/RENDER.md docs/campaign-history.sql public/microphone.svg public/phone.js public/history.js src/history.js scripts/check-render.js scripts/connect-voice.ps1 tests/phone-flow.test.js tests/recipients.test.js tests/render.test.js tests/history.test.js tests/voice-webhook.test.js munim-voice-hooks
 git diff --cached --stat
 git diff --cached --check
 node scripts/check-secrets.js --staged
@@ -78,10 +78,23 @@ In Render → service → Environment, add the following only after committing. 
 
 Enter the recipient in the dashboard for each call. No recipient environment variable is required. Optionally set VOICE_TEST_NUMBERS to a comma-separated list of up to five Indian mobiles to show masked shortcuts. These shortcuts do not restrict which recipients the signed-in user can enter.
 
-Choose **Phone → Check single-call setup**. This tests both public paths against the running process without placing calls. It does not inspect the hosted agent's saved credentials. The dial button stays disabled. Only set **VOICE_ENABLE_CALLS=true** after a separate decision to authorize real calls. Each call still needs an enrolled contact and explicit approval.
+Choose **Phone → Check single-call setup**. This tests both public paths against the running process without placing calls. It does not inspect the hosted agent's saved credentials. The dial button stays disabled. Only set **VOICE_ENABLE_CALLS=true** after setting up storage and separately authorizing real calls. Each call still needs a recipient and explicit approval.
+
+## 6. Connect campaign history before dialing
+
+The Munim project in Mumbai already has the private `munim_campaigns` table. For a different project, run [the database migration](campaign-history.sql) once. In the Render service, add these two environment variables and deploy the updated code.
+
+| Variable | Value |
+| --- | --- |
+| SUPABASE_URL | https://oycfsfzpsrskgbupweut.supabase.co |
+| SUPABASE_SECRET_KEY | In [Munim → Settings → API Keys](https://supabase.com/dashboard/project/oycfsfzpsrskgbupweut/settings/api-keys), copy a secret key starting with `sb_secret_` or create a dedicated one for Render. Store it only on the server. |
+
+Open **Campaigns** while signed in. An empty history is expected before the first phone submission. A configuration error means the database is unavailable. Each new single call or campaign batch starts a report before dialing. If the first write fails, no call is submitted. Subsequent failed writes are retried while the run is monitored. Local development without Supabase uses the ignored `.munim-history` folder.
+
+Reports contain recipient numbers, the request, price limits, offers, verification status and attempt metadata. Treat downloaded CSV files as private. History excludes recordings, transcripts and credentials. Earlier calls initiated outside Munim are not imported. Wrong numbers require an explicit provider indication or a recognized English, Hindi or Hinglish response. Generic failures stay separate from confirmed unreachable numbers.
 
 ## Operating limits
 
-[Render Free](https://render.com/docs/free) sleeps after 15 minutes of inactivity. Warm it with the health check and run setup checks before any future call. Sessions and negotiation references live in process memory. Sleep, restarts and redeployments clear them. Keep a single instance, avoid deployments during a negotiation and begin every call from Munim. Standalone provider requests cannot access the stored target and ceiling.
+[Render Free](https://render.com/docs/free) sleeps after 15 minutes of inactivity. Warm it with the health check and run setup checks before any future call. Saved reports survive restarts. Active monitoring and negotiation references live in memory. If a restart interrupts a run, its report shows the last saved results. Keep a single instance, avoid deployments during a negotiation and begin every call from Munim.
 
 [Render Blueprints](https://render.com/docs/infrastructure-as-code) · [Render environment variables](https://render.com/docs/environment-variables) · [Sarvam HTTPS tool setup](https://docs.sarvam.ai/voice-agents/build/tools/https-tool)
