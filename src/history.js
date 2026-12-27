@@ -11,7 +11,7 @@ export function report(run) {
     mode:run.config.single && run.calls.length===1?'Single call':'Campaign',
     campaign:run.config.campaign||null,cohort:run.cohort||null,
     status:run.uncertain?'Submission uncertain':run.interrupted?'Monitoring ended':
-      run.calls.some(c=>c.stage==='dialing')?'In progress':'Complete',
+      run.calls.some(c=>c.stage==='dialing'||c.priceRetries>0)?'In progress':'Complete',
     calls:run.calls.map(c=>{
       const q=c.liveQuote, r=receipt(c,run.brief)
       const attempt=c.attempts?.at(-1)
@@ -23,7 +23,7 @@ export function report(run) {
         duration:attempt?.duration??null,attemptId:attempt?.id||c.attemptId||null,
         interactionId:c.interaction||null,
         opening:q?.opening??r.initialQuote??c.reported?.opening??null,
-        quoted:q?.amount??c.total??c.reported?.quoted??q?.opening??c.reported?.opening??null,
+        quoted:q?.amount??c.total??c.reported?.quoted??null,
         verified:verified?r.finalQuote:null,savings:verified?r.savedRupees:null,
         slot:r.earliestSlot,fees:r.hiddenChargesCaught,availability:c.availability||null,
         detail:c.mismatch?'Transcript conflict':q?.phase==='over_limit'?'Above limit':

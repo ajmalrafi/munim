@@ -233,12 +233,39 @@ export function tracePrices(trace,id) {
   return prices
 }
 
+// Analytics can publish the transcript before the quote events. Retry only
+// the read-only trace, never the outbound request, callback or model review.
+async function recoverLivePrices(c,loadPrices) {
+  if (!loadPrices || !c.interaction || ['void','opt_out','confirmed'].includes(c.liveQuote?.phase)) {
+    c.priceRetries=0
+    return
+  }
+  if (c.liveQuote?.amount && c.liveQuote.opening || c.liveQuote?.interaction && c.liveQuote.interaction!==c.interaction) {
+    c.priceRetries=0
+    return
+  }
+  c.priceRetries=(c.priceRetries??5)-1
+  try {
+    const prices=await loadPrices(c.interaction)
+    if (prices.opening || prices.quoted) {
+      c.reported={...c.reported,...prices}
+      if (c.stage==='closed' && !c.liveQuote?.amount) c.reason='Recorded by agent · unverified'
+    }
+    if ((c.liveQuote?.opening || c.reported?.opening) && (c.liveQuote?.amount || c.reported?.quoted)) c.priceRetries=0
+  } catch { /* Keep the existing amounts until the next sync. */ }
+}
+
 export async function applyAttempt(run,c,a,loadTranscript,analyze=review,loadPrices) {
   if (c.stage!=='dialing'||c.processed===a.attempt_id || !a.attempt_id) return
   const retries=Number(a.retry_attempt||0)
   if (retries < (c.retries||0)) return
   c.retries=retries
   const item=recordAttempt(c,a)
+  if (c.interaction && c.interaction!==a.interaction_id) {
+    delete c.reported
+    delete c.priceRetries
+    delete c.interaction
+  }
   if (!a.end_datetime && ['Pending','Answered'].includes(item.outcome)) return
   const status=a.connectivity_status
   c.progress=item.outcome
@@ -254,8 +281,12 @@ export async function applyAttempt(run,c,a,loadTranscript,analyze=review,loadPri
     } else endCall(c,c.progress)
     return
   }
-  const {messages}=await loadTranscript(a.interaction_id)
+  c.interaction=a.interaction_id
+  const needsPrices=run.brief.goal!=='availability' && c.liveQuote?.phase!=='confirmed'
+  let messages
+  try { messages=(await loadTranscript(c.interaction)).messages } catch { /* The trace may already be ready. */ }
   if (!messages?.length) {
+    if (needsPrices && c.priceRetries!==0) await recoverLivePrices(c,loadPrices)
     c.progress='Waiting for transcript'
     return
   }
@@ -263,21 +294,21 @@ export async function applyAttempt(run,c,a,loadTranscript,analyze=review,loadPri
   if (!c.liveQuote?.opening && c.turns.some(t=>t.speaker===c.name &&
     /^(?:(?:sorry|no|sir|ji|नहीं|जी)[ ,.!।]*)*(?:(?:this is (?:a |the )?|you (?:have )?(?:got|dialed|dialled) (?:the )?)?wrong number|galat (?:number|no\.)|गलत (?:नंबर|नम्बर)|रॉन्ग नंबर)(?:$|[ ,.!।])/i.test(t.text.trim()))) {
     item.outcome='Wrong number'
+    delete c.reported
+    c.priceRetries=0
     return endCall(c,'Wrong number')
   }
   c.finished=Date.parse(/Z|[+-]\d\d:\d\d$/.test(a.end_datetime)?a.end_datetime:a.end_datetime+'Z')
   if (!Number.isFinite(c.finished)) return endCall(c,'Unknown call time')
-  c.interaction=a.interaction_id
-  if (run.brief.goal!=='availability' && c.liveQuote?.phase!=='confirmed') {
+  if (needsPrices) {
     // A spoken readback cannot replace missing tool evidence. Avoid billing
     // the customer for an AI review which cannot make this quote eligible.
-    if (!c.liveQuote?.amount && !['void','opt_out'].includes(c.liveQuote?.phase) && loadPrices) {
-      try { c.reported=await loadPrices(c.interaction) } catch { /* Transcript remains available. */ }
-    }
+    if (c.priceRetries!==0) await recoverLivePrices(c,loadPrices)
     return endCall(c,c.liveQuote?.phase==='over_limit'?'Above your limit':
       c.reported?.quoted || c.reported?.opening?'Recorded by agent · unverified':
       c.liveQuote?'No verified agreement':'No quote recorded. Review the conversation.')
   }
+  c.priceRetries=0
   c.progress='Reviewing transcript'
   c.reviewStatus='Reviewing'
   try {
@@ -307,7 +338,7 @@ async function readPrices(get,id) {
 
 // Only look up an attempt belonging to a stored campaign. Never take a
 // provider interaction ID or phone number from a dashboard request.
-export async function historyConversation(row,index) {
+async function historyInteraction(row,index) {
   const call=row?.calls[index]
   if (!call?.attemptId) throw Error('No recorded attempt for this vendor.')
   const missing=[]
@@ -326,26 +357,26 @@ export async function historyConversation(row,index) {
     id=page.items?.find(a=>a.attempt_id===call.attemptId)?.interaction_id
   }
   if (!id) throw Error('Conversation unavailable for this attempt.')
+  return {get,id}
+}
+
+export async function historyPrices(row,index) {
+  const {get,id}=await historyInteraction(row,index)
+  return {interactionId:id,...await readPrices(get,id)}
+}
+
+export async function historyConversation(row,index) {
+  const {get,id}=await historyInteraction(row,index)
   const transcript=await get('transcripts/'+encodeURIComponent(id))
   if (transcript.interaction_id!==id || !transcript.messages?.length) throw Error('Transcript unavailable. Try again later.')
   const turns=conversation(transcript.messages,'Vendor')
-  let prices={}
-  if (row.goal!=='availability' && call.quoted==null && !['Opted out','Withdrawn'].includes(call.detail)) {
-    try { prices=await readPrices(get,id) } catch { /* Show the conversation without prices. */ }
-  }
-  return {turns,prices}
+  const {opening,quoted,detail}=row.calls[index]
+  return {turns,prices:{opening,quoted,detail}}
 }
 
 export async function historyOffers(row) {
-  const offers=await Promise.all(row.calls.map(async (call,index)=>{
-    let opening=call.opening,reported=call.quoted
-    if (reported==null && call.outcome==='Answered' && call.attemptId && !['Opted out','Withdrawn'].includes(call.detail)) {
-      try {
-        const {prices}=await historyConversation(row,index)
-        opening??=prices.opening
-        reported=prices.quoted
-      } catch { /* Other vendors can still be compared. */ }
-    }
+  const offers=row.calls.map((call,index)=>{
+    const {opening,quoted:reported}=call
     const eligible=call.outcome==='Answered' && call.verified>0 && (!row.ceiling || call.verified<=row.ceiling)
     return {
       name:'Vendor '+String.fromCharCode(65+index),stage:call.outcome,
@@ -353,7 +384,7 @@ export async function historyOffers(row) {
       receipt:{hiddenChargesCaught:call.fees||[]},
       reason:eligible?'':call.outcome!=='Answered'?call.outcome:call.verified?'Above your limit':'Unverified offer'
     }
-  }))
+  })
   if (!offers.some(o=>o.total || o.reported || o.opening)) throw Error('No recorded prices to analyse in this campaign.')
   return offers
 }
@@ -361,12 +392,18 @@ export async function historyOffers(row) {
 export async function sync(run,config) {
   if (run.syncing || (!run.cohort && !run.calls.some(c=>c.attemptId)) || run.signal.aborted) return
   const open=run.calls.filter(c=>c.stage==='dialing')
-  if (!open.length) return
+  const pending=run.calls.filter(c=>c.priceRetries>0 && c.stage==='closed')
+  if (!open.length && !pending.length) return
   run.syncing=true
   try {
     const query=new URLSearchParams({start_datetime:new Date(run.created-60000).toISOString(),
       end_datetime:new Date().toISOString(),limit:'100'})
     const get=async path=>(await request(config,analytics(config)+path,null,run.signal)).json()
+    await Promise.all(pending.map(c=>recoverLivePrices(c,id=>readPrices(get,id))))
+    if (!open.length) {
+      run.notice=run.calls.some(c=>c.priceRetries>0)?'Checking recorded prices':'Call review complete'
+      return
+    }
     if (run.processing) {
       const path=campaignPath(config)+'/cohorts/'+encodeURIComponent(run.cohort)
       const info=await (await request(config,path,null,run.signal)).json()
@@ -401,7 +438,8 @@ export async function sync(run,config) {
       return
     }
     run.notice=run.uncertain?'Some submissions are uncertain. Check Sarvam call logs before retrying.':run.rejected?'Some contacts rejected · check Sarvam campaign':
-      run.calls.some(c=>c.stage==='dialing')?'Waiting for call results · checking every 10 seconds':'Call review complete'
+      run.calls.some(c=>c.stage==='dialing')?'Waiting for call results · checking every 10 seconds':
+      run.calls.some(c=>c.priceRetries>0)?'Checking recorded prices':'Call review complete'
   } catch {
     run.notice='Analytics delayed · check Voice Agents dashboard'
   } finally {run.syncing=false}

@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {applyAttempt,launch,sync,tracePrices,historyOffers} from '../src/sarvam/campaign.js'
 import {report,trackHistory,historyStore} from '../src/history.js'
+import {priceRecovery} from '../src/price-recovery.js'
 import {campaignCard,campaignCsv,campaignLink} from '../public/history.js'
 
 function fixture() {
@@ -16,6 +17,126 @@ function fixture() {
 }
 const once={attempt_id:'a1',end_datetime:'2026-12-26T12:03:00Z',duration_in_seconds:62.5,interaction_id:'fixture'}
 const never=()=>{throw Error('Unexpected API request')}
+
+test('late quote events persist in order without replaying transcripts, reviews or calls',async t=>{
+  const run=fixture(),c=run.calls[0]
+  const event=(event,amount_inr)=>({event_type:'ServerToolEvent.record_quote',input:{args:{event,amount_inr}}})
+  let traces=0,transcripts=0,saved
+  const paths=[]
+  trackHistory(run,{save:async row=>{saved=structuredClone(row)}})
+  t.mock.method(globalThis,'fetch',async (url,opts)=>{
+    const path=new URL(url).pathname
+    paths.push([opts.method,path.split('/').at(-1)])
+    if (path.endsWith('/attempts')) return Response.json({items:[{...once,campaign_id:'test',cohort_id:'batch',
+      user_identifier:c.remoteId,connectivity_status:'connected'}]})
+    if (path.endsWith('/transcripts/fixture')) {
+      transcripts++
+      return Response.json({messages:[{role:'user',content:'private words'}]})
+    }
+    if (!path.endsWith('/traces/fixture')) return never()
+    if (++traces===1) return new Response(null,{status:503})
+    const events=[event('opening',300000)]
+    if (traces>2) events.push(event('all_in',320000),event('all_in',315000))
+    return Response.json({interaction_id:'fixture',turns:[{events}]})
+  })
+  for (const expected of [[null,null,'In progress'],[300000,null,'In progress'],[300000,315000,'Complete']]) {
+    await sync(run,run.config)
+    await run.capture()
+    assert.deepEqual([saved.calls[0].opening,saved.calls[0].quoted,saved.status],expected)
+  }
+  await sync(run,run.config)
+  assert.equal(transcripts,1)
+  assert.equal(traces,3)
+  assert.equal(paths.length,5)
+  assert.ok(paths.every(([method])=>method==='GET'))
+  assert.equal(saved.calls[0].verified,null)
+  assert.doesNotMatch(JSON.stringify(saved),/private words/)
+})
+
+test('late transcripts do not block trace prices and empty traces stop retrying',async t=>{
+  const run=fixture(),c=run.calls[0]
+  const a={...once,connectivity_status:'connected'}
+  await applyAttempt(run,c,a,async()=>({messages:[]}),never,async()=>({opening:1800}))
+  assert.equal(report(run).calls[0].opening,1800)
+  await applyAttempt(run,c,a,async()=>({messages:[{role:'user',content:'hello'}]}),never,async()=>({}))
+  let reads=0
+  t.mock.method(globalThis,'fetch',async()=>{reads++;return Response.json({})})
+  for (let i=0;i<10;i++) await sync(run,run.config)
+  assert.equal(reads,3)
+  assert.equal(report(run).status,'Complete')
+  assert.equal(report(run).calls[0].quoted,null)
+})
+
+test('backfill pages through old reports, joins concurrent reads and only patches missing evidence',async()=>{
+  const answered={outcome:'Answered',attemptId:'a',verified:null,quoted:null,opening:null}
+  const rows=[
+    {id:'one',calls:[{...answered,opening:2000},{...answered,attemptId:'b',quoted:1500},
+      {...answered,detail:'Withdrawn'},{...answered,outcome:'No answer'},{...answered,detail:'Opted out'}]},
+    {id:'two',calls:[{...answered,attemptId:'c'}]},
+    {id:'three',goal:'availability',calls:[answered]}
+  ]
+  const reads=[],writes=[]
+  const store={
+    list:async offset=>({items:[structuredClone(rows[offset])],next:offset<2?offset+1:null}),
+    get:async id=>structuredClone(rows.find(r=>r.id===id)),
+    save:async row=>{writes.push(row.id);rows[rows.findIndex(r=>r.id===row.id)]=structuredClone(row)}
+  }
+  const worker=priceRecovery(store,()=>false,async (row,index)=>{
+    reads.push(row.calls[index].attemptId)
+    return {interactionId:'test',opening:1800,quoted:1450}
+  })
+  await Promise.all([worker.scan(),worker.repair(rows[0])])
+  assert.deepEqual(reads,['a','b','c'])
+  assert.deepEqual(writes,['one','two'])
+  assert.deepEqual(rows[0].calls.slice(0,2).map(c=>[c.opening,c.quoted,c.verified]),[[2000,1450,null],[1800,1500,null]])
+  assert.equal(rows[1].calls[0].quoted,1450)
+  await worker.scan()
+  assert.equal(writes.length,2)
+})
+
+test('recovery retries storage failures and discards superseded attempts',async t=>{
+  const row={id:'saved',calls:[{outcome:'Answered',attemptId:'one'}]}
+  let now=100000,writes=0
+  t.mock.method(Date,'now',()=>now)
+  const store={get:async()=>structuredClone(row),save:async()=>{if (++writes===1) throw Error('unavailable')}}
+  const worker=priceRecovery(store,()=>false,async()=>({interactionId:'trace',quoted:1200}))
+  assert.equal((await worker.repair(row)).calls[0].quoted,undefined)
+  now+=60000
+  assert.equal((await worker.repair(row)).calls[0].quoted,1200)
+  now+=60000
+  const stale=structuredClone(row)
+  row.calls[0].attemptId='two'
+  assert.equal((await worker.repair(stale)).calls[0].quoted,undefined)
+  assert.equal(writes,2)
+})
+
+test('background recovery saves a late trace without opening a report and stops after two retries',async t=>{
+  const timers=[]
+  let now=100000,reads=0,writes=0
+  t.mock.method(Date,'now',()=>now)
+  t.mock.method(globalThis,'setTimeout',(fn,delay)=>{
+    timers.push(async()=>{now+=delay;await fn()})
+    return {unref(){}}
+  })
+  let row={id:'late',calls:[{outcome:'Answered',attemptId:'attempt'}]}
+  const store={get:async()=>structuredClone(row),save:async value=>{row=value;writes++}}
+  const worker=priceRecovery(store,()=>false,async()=>{
+    if (++reads===1) throw Error('Still processing')
+    return {interactionId:'late-trace',opening:1800,quoted:1650}
+  })
+  worker.schedule(row)
+  await timers.shift()()
+  await timers.shift()()
+  assert.equal(row.calls[0].quoted,1650)
+  assert.equal(writes,1)
+  assert.equal(timers.length,0)
+  row={id:'empty',calls:[{outcome:'Answered',attemptId:'empty'}]}
+  priceRecovery(store,()=>false,async()=>({})).schedule(row)
+  await timers.shift()()
+  await timers.shift()()
+  assert.equal(timers.length,0)
+  assert.equal(writes,1)
+})
 
 test('stopped callbacks retain agent-reported prices without verification or transcript storage',async t=>{
   const run=fixture(), c=run.calls[0]

@@ -198,9 +198,6 @@ export function initHistory(api) {
           if (old?.turns && old.attemptId===call.attemptId) {
             call.turns=old.turns
             call.language=old.language
-            call.opening??=old.opening
-            call.quoted??=old.quoted
-            if (old.detail==='Recorded by agent · unverified' && !call.verified) call.detail=old.detail
           }
         }
         if (JSON.stringify(data.calls)===JSON.stringify(previous.calls)) {
@@ -257,7 +254,7 @@ export function initHistory(api) {
         if (translate) call.language=choice
         call.opening??=prices.opening
         call.quoted??=prices.quoted
-        if (prices.opening || prices.quoted) call.detail='Recorded by agent · unverified'
+        if (prices.detail) call.detail=prices.detail
         draw()
       } catch(err) {
         button.disabled=false

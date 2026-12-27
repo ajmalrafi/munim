@@ -2,7 +2,8 @@ import {maskMobiles} from '../public/phone.js'
 import {localeFiles} from '../public/languages.js'
 import * as hooks from './sarvam/tools.js'
 import * as voice from './sarvam/campaign.js'
-import {historyStore,trackHistory} from './history.js'
+import {historyStore,trackHistory,report} from './history.js'
+import {priceRecovery} from './price-recovery.js'
 import {receipt,reconcile} from './quotes/receipt.js'
 import http from 'node:http'
 import {readFileSync} from 'node:fs'
@@ -37,6 +38,8 @@ const render = process.env.RENDER==='true' || Boolean(process.env.RENDER_EXTERNA
 const renderHost = process.env.RENDER_EXTERNAL_HOSTNAME
 const history=historyStore({render,url:sarvam.setting('SUPABASE_URL'),key:sarvam.setting('SUPABASE_SECRET_KEY'),
   dir:process.env.MUNIM_HISTORY_DIR})
+const prices=priceRecovery(history,id=>[...sessions.values()].some(({run})=>run.historyId===id && !run.historyComplete))
+const monitoring=run=>run.calls.some(c=>c.stage==='dialing'||c.priceRetries>0)
 const password = sarvam.setting('MUNIM_ADMIN_PASSWORD') || ''
 const privateDashboard = render || Boolean(password)
 const dialingAllowed = sarvam.setting('VOICE_ENABLE_CALLS')==='true' ||
@@ -155,8 +158,10 @@ async function start(brief,live,phone,approved,selection,extras={}) {
       if (run.syncing) return
       await voice.sync(run,config)
       const stored=await run.capture()
-      if (stored && run.calls.every(c=>c.stage!=='dialing')) {
+      if (stored && !monitoring(run) && !run.historyComplete) {
         clearInterval(run.timer)
+        run.historyComplete=true
+        prices.schedule(report(run))
         if (sessions.get(owner)?.detached) cleanup(run)
       }
     }
@@ -439,8 +444,9 @@ async function route(req,res) {
       }
     }
     if (path!=='/history') {
-      const row=await history.get(data.id)
-      if (!row) throw Error('Refresh campaign history and select a campaign.')
+      const saved=await history.get(data.id)
+      if (!saved) throw Error('Refresh campaign history and select a campaign.')
+      const row=await prices.repair(saved)
       if (path==='/history/detail') {
         prepareReport(row)
         return send(maskedReport(row))
@@ -557,7 +563,7 @@ async function route(req,res) {
     } else if (path==='/book' && selected) book(run,selected,data.revision)
     else if (path==='/delete') {
       // Leaving the live view must not drop queued callbacks or stop history updates.
-      if (run.phone && (run.historyError || run.calls.some(c=>c.stage==='dialing'))) session.detached=true
+      if (run.phone && (run.historyError || monitoring(run))) session.detached=true
       else cleanup(run)
       return send({})
     } else throw Error('Unknown customer action.')
@@ -613,6 +619,14 @@ export function startServer(listenPort=port, listenHost=host) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { servers } = startServer()
+  // Sweep existing reports after deployment without blocking server startup.
+  async function backfill(retries) {
+    try { await prices.scan() } catch {
+      console.warn('Campaign price scan unavailable.')
+      if (retries) setTimeout(()=>backfill(retries-1),60000).unref()
+    }
+  }
+  if (history.ready && sarvam.setting('VOICE_AGENT')) setTimeout(()=>backfill(2),5000).unref()
   const shutdown = () => {
     clearInterval(sweepTimer)
     for (const srv of servers) srv.close()
