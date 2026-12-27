@@ -54,16 +54,21 @@ function phoneSetup() {
   return {missing,config}
 }
 
-function dashboardAccess(req,res) {
+function signedIn(req) {
   if (!privateDashboard) return true
+  if (password.length<20) return false
+  const expected=Buffer.from('Basic '+Buffer.from('munim:'+password).toString('base64'))
+  const supplied=Buffer.from(req.headers.authorization||'')
+  return supplied.length===expected.length && timingSafeEqual(supplied,expected)
+}
+
+function dashboardAccess(req,res) {
+  if (signedIn(req)) return true
   if (password.length<20) {
     res.writeHead(503,{'Content-Type':'text/plain; charset=utf-8'})
     res.end('Set MUNIM_ADMIN_PASSWORD to at least 20 characters and restart.')
     return false
   }
-  const expected=Buffer.from('Basic '+Buffer.from('munim:'+password).toString('base64'))
-  const supplied=Buffer.from(req.headers.authorization||'')
-  if (supplied.length===expected.length && timingSafeEqual(supplied,expected)) return true
   res.writeHead(401,{'WWW-Authenticate':'Basic realm="Munim", charset="UTF-8"','Content-Type':'application/json'})
   res.end(JSON.stringify({error:'Sign in to Munim.'}))
   return false
@@ -376,10 +381,19 @@ async function route(req,res) {
     }
     return send(hooks.handleTool(path.slice(7),event))
   }
+  if (['GET','HEAD'].includes(req.method) && files.has(path))
+    return send(files.get(path),staticMime(path),path==='/sw.js'?{'Cache-Control':'no-cache'}:{})
+  if (req.method==='GET' && path==='/config' && !signedIn(req)) {
+    return send({guest:true,configured:false,today:todayIST(),
+      phone:{missing:[],contacts:[],cooldown:0,dialingAllowed:false}})
+  }
   if (!dashboardAccess(req,res)) return
+  if (req.method==='GET' && path==='/signin') {
+    res.writeHead(303,{Location:'/'})
+    return res.end()
+  }
   if (req.method==='GET' && /^\/campaigns(?:\/[a-f0-9-]{36})?\/?$/i.test(path))
     return send(files.get('/index.html'),staticMime('/index.html'))
-  if (files.has(path)) return send(files.get(path),staticMime(path),path==='/sw.js'?{'Cache-Control':'no-cache'}:{})
   if (path==='/config') {
     const {missing,config}=phoneSetup()
     return send({

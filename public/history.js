@@ -111,35 +111,74 @@ export function campaignCsv(item) {
   return rows.map(r=>r.map(cell).join(',')).join('\r\n')
 }
 
-export function initHistory(api) {
-  const list=$('#historyList'),info=$('#historyInfo'),search=$('#historySearch')
-  const prev=$('#historyPrev'),next=$('#historyNext'),refresh=$('#refreshHistory')
-  const id=location.pathname.split('/')[2]||''
+export function initCampaignPicker(api,guest=false) {
+  const dialog=$('#campaignPicker'),list=$('#pickerList'),info=$('#pickerInfo'),search=$('#historySearch')
+  const prev=$('#historyPrev'),next=$('#historyNext'),refresh=$('#refreshPicker')
   const requested=Number(new URLSearchParams(location.search).get('offset'))
-  const offset=Number.isSafeInteger(requested)&&requested>0?requested:0
-  const listUrl=at=>'/campaigns'+(at?'?offset='+at:'')
-  let page={items:[],next:null},seq=0,timer
-  $('#campaignHistory').hidden=false
-  search.hidden=!!id
-  $('.historyPages').hidden=!!id
-  if (id) {
-    $('#historyBack').href=listUrl(offset)
-    $('#historyBack').textContent='All campaigns'
-    $('#historyTitle').textContent='Campaign details'
+  let offset=Number.isSafeInteger(requested)&&requested>0?requested:0
+  let page={items:[],next:null},seq=0
+  function draw() {
+    const query=search.value.trim().toLowerCase()
+    const items=page.items.filter(r=>[r.request,r.locality,r.campaign,r.cohort,...r.calls.map(c=>c.number)].join(' ').toLowerCase().includes(query))
+    info.textContent=items.length?'Select a campaign for the full report.':
+      page.items.length || offset?'No matching results on this page.':'No campaigns yet.'
+    list.innerHTML=items.map(item=>campaignLink(item,offset)).join('')
   }
+  async function load(at) {
+    const request=++seq
+    info.textContent='Loading campaigns…'
+    prev.disabled=next.disabled=refresh.disabled=search.disabled=true
+    try {
+      const data=await api('history',{offset:at})
+      if (request!==seq || !dialog.open) return
+      page=data
+      offset=at
+      draw()
+    } catch(error) {
+      if (request===seq) info.textContent=error.message
+    } finally {
+      if (request===seq) {
+        prev.disabled=!offset
+        next.disabled=page.next==null
+        refresh.disabled=search.disabled=false
+      }
+    }
+  }
+  function open() {
+    $('#pickerLogin').hidden=!guest
+    $('#campaignSummaries').hidden=guest
+    dialog.showModal()
+    if (!guest) load(offset)
+  }
+  dialog.onclose=()=>{
+    seq++
+    list.replaceChildren()
+    page={items:[],next:null}
+    search.value=''
+    info.textContent=''
+  }
+  search.oninput=draw
+  refresh.onclick=()=>load(offset)
+  prev.onclick=()=>load(Math.max(0,offset-20))
+  next.onclick=()=>load(page.next)
+  $('#historyButton').onclick=open
+  $('#historyBack').onclick=open
+  if (/^\/campaigns\/?$/.test(location.pathname)) {
+    history.replaceState(null,'','/')
+    open()
+  }
+}
+
+export function initHistory(api) {
+  const list=$('#historyList'),info=$('#historyInfo'),refresh=$('#refreshHistory')
+  const id=location.pathname.split('/')[2]
+  let page={items:[]},seq=0,timer
+  $('#campaignHistory').hidden=false
   document.title=$('#historyTitle').textContent+' · Munim'
   function draw() {
-    if (id) {
-      const item=page.items[0]
-      info.textContent=item.status==='In progress'?'Updating every 10 seconds.':'Durations are in minutes and seconds. Only verified prices count toward savings.'
-      list.innerHTML=campaignCard(item)
-      return
-    }
-    const query=search.value.trim().toLowerCase()
-    const items=page.items.filter(r=>[r.request,r.locality,r.campaign,r.cohort,...r.calls.flatMap(c=>[c.number,c.outcome])].join(' ').toLowerCase().includes(query))
-    info.textContent=items.length?'Select a campaign to see vendor results, conversations and deal analysis.':
-      page.items.length || offset?'No matching results on this page.':'No campaigns yet. Phone calls and campaigns will appear here.'
-    list.innerHTML=items.map(item=>campaignLink(item,offset)).join('')
+    const item=page.items[0]
+    info.textContent=item.status==='In progress'?'Updating every 10 seconds.':'Durations are in minutes and seconds. Only verified prices count toward savings.'
+    list.innerHTML=campaignCard(item)
   }
   function schedule() {
     clearTimeout(timer)
@@ -151,11 +190,11 @@ export function initHistory(api) {
     if (!background) info.textContent='Loading campaign history…'
     refresh.disabled=true
     try {
-      const data=await api(id?'history/detail':'history',id?{id}:{offset})
+      const data=await api('history/detail',{id})
       if (seq!==request) return
-      if (id && data.id!==id) throw Error('Campaign unavailable. Return to the campaign list.')
+      if (data.id!==id) throw Error('Campaign unavailable. Return to the campaign list.')
       const previous=page.items[0]
-      if (id && previous) {
+      if (previous) {
         for (const [i,call] of data.calls.entries()) {
           const old=previous.calls[i]
           if (old?.turns && old.attemptId===call.attemptId) {
@@ -171,10 +210,8 @@ export function initHistory(api) {
           data.advice=previous.advice
         }
       }
-      page=id?{items:[data],next:null}:data
+      page={items:[data]}
       draw()
-      prev.disabled=!offset
-      next.disabled=page.next==null
     } catch(error) {
       if (request===seq) info.textContent=error.message||'Unable to load history. Try refreshing.'
     } finally {
@@ -184,10 +221,7 @@ export function initHistory(api) {
       }
     }
   }
-  search.oninput=draw
   refresh.onclick=()=>load()
-  prev.onclick=()=>location.assign(listUrl(Math.max(0,offset-20)))
-  next.onclick=()=>location.assign(listUrl(page.next))
   window.addEventListener('pageshow',event=>{if (event.persisted) load()})
   window.addEventListener('online',()=>load())
   load()
