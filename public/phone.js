@@ -20,3 +20,9 @@ export async function pickMobiles(contacts) {
   const picked=await contacts.select(['tel'],{multiple:true})
   return [...new Set(picked.flatMap(contact=>contact.tel||[]).map(indianMobile).filter(Boolean))]
 }
+
+// Mask Indian mobiles in demo text without changing the stored dialing data.
+export function maskMobiles(text) {
+  return text.replace(/(?<!\d)(?:(?:\+?91|0)[\p{Zs}()\u2013-]*)?([6-9](?:[\p{Zs}()\u2013-]*\d){9})(?!\d)/gu,
+    (_,mobile)=>'+91 XXXXXX'+mobile.replace(/\D/g,'').slice(-4))
+}

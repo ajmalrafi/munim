@@ -1,6 +1,6 @@
 import {initLanguage, originalText, t} from './i18n.js'
 import {capture} from './mic.js'
-import {mobileList,pickMobiles} from './phone.js'
+import {mobileList,pickMobiles,maskMobiles} from './phone.js'
 import {typedRequest,requestBrief,needsBudgetReview} from './request.js'
 import {initHistory,initCampaignPicker,languageOptions,advisorOptions,adviceCard,translateLabel} from './history.js'
 
@@ -41,7 +41,7 @@ const STACK_SERVICES = [
 ]
 let state, signature, recording, player, autoSpeak=false, working=false, micBusy=false, lastSpokenTurn=-1
 let setupUsedModels=new Set(), billAnchor=null
-let appConfigured=false, builtinVoices=DEFAULT_BUILTIN_VOICES, savedVoices=[], voicesLoaded=false
+let demo=false, appConfigured=false, builtinVoices=DEFAULT_BUILTIN_VOICES, savedVoices=[], voicesLoaded=false
 let selectedVoice=loadSelectedVoice(), cloneClip=null, cloneClipUrl=''
 const audioCache=new Map()
 
@@ -63,7 +63,7 @@ function loadSelectedVoice() {
 
 function saveSelectedVoice(val) {
   selectedVoice = validVoiceValue(val) ? val : DEFAULT_VOICE
-  try { localStorage.setItem(VOICE_PREF_KEY, selectedVoice) } catch {}
+  try { if (!demo) localStorage.setItem(VOICE_PREF_KEY, selectedVoice) } catch {}
   renderVoiceDropdown()
   renderSettingsVoices()
 }
@@ -86,7 +86,7 @@ function renderVoiceDropdown() {
   sel.innerHTML = opts.map(o => `<option value="${escape(o.value)}">${escape(o.label)}</option>`).join('')
   if (!opts.some(o => o.value === selectedVoice && o.value !== CREATE_VOICE_VALUE)) {
     selectedVoice = DEFAULT_VOICE
-    try { localStorage.setItem(VOICE_PREF_KEY, selectedVoice) } catch {}
+    try { if (!demo) localStorage.setItem(VOICE_PREF_KEY, selectedVoice) } catch {}
   }
   sel.value = selectedVoice
 }
@@ -107,7 +107,7 @@ function renderSettingsVoices() {
     </div>`
   }).join('')
   if (!savedVoices.length) {
-    clonedEl.innerHTML = `<small>${appConfigured ? (voicesLoaded ? 'No cloned voices yet. Record or upload a 10–15 second sample on the left.' : 'Load your saved Sarvam Content Studio voices with Refresh.') : 'Connect SARVAM_API_KEY to load your cloned voices.'}</small>`
+    clonedEl.innerHTML = `<small>${appConfigured ? (voicesLoaded ? 'No cloned voices yet. Record or upload a 10–15 second sample on the left.' : 'Load your saved Sarvam Content Studio voices with Refresh.') : demo ? (voicesLoaded ? 'No saved voices.' : 'Refresh to load saved voices.') : 'Connect SARVAM_API_KEY to load your cloned voices.'}</small>`
     return
   }
   clonedEl.innerHTML = savedVoices.map(v => {
@@ -189,7 +189,7 @@ function normalizeAudioMime(file) {
 }
 
 async function loadSavedVoices({ silent = false } = {}) {
-  if (!appConfigured) return
+  if (!appConfigured && !demo) return
   const statusEl = $('#voicesListStatus')
   if (statusEl && !silent) statusEl.textContent = 'Loading Content Studio voices…'
   try {
@@ -198,7 +198,7 @@ async function loadSavedVoices({ silent = false } = {}) {
     voicesLoaded = true
     if (selectedVoice.startsWith('cloned:') && !savedVoices.some(v => 'cloned:' + v.id === selectedVoice)) {
       selectedVoice = DEFAULT_VOICE
-      try { localStorage.setItem(VOICE_PREF_KEY, selectedVoice) } catch {}
+      try { if (!demo) localStorage.setItem(VOICE_PREF_KEY, selectedVoice) } catch {}
     }
     renderVoiceDropdown()
     renderSettingsVoices()
@@ -305,16 +305,19 @@ async function setup(config) {
   const guest=!!config.guest
   $('#signIn').hidden=!guest
   $('#signInAction').hidden=!guest
-  $('#settingsLink').hidden=guest
-  $('#voiceOutput').disabled=guest
+  demo=guest
   appConfigured = Boolean(config.configured)
   builtinVoices = Array.isArray(config.voices) && config.voices.length ? config.voices : DEFAULT_BUILTIN_VOICES
   $('#setup').hidden=false
   $('.voiceStage').hidden=false
   $('#dictate').disabled=!config.configured
   if (!config.configured) $('#voiceHint').textContent=guest?'Sign in to use voice input, or type your request below.':'Set SARVAM_API_KEY and restart to enable voice input. You can still type below.'
-  $('#sarvamOpts').hidden=!config.configured
+  $('#sarvamOpts').hidden=!config.configured && !guest
   $('#settingsSetupHint').hidden=config.configured
+  if (guest) {
+    $('#settingsSetupHint').textContent='Sign in to preview, create or manage voices.'
+    loadSavedVoices({ silent: true })
+  }
   renderVoiceDropdown()
   renderSettingsVoices()
   $('#voiceOutput').onchange=()=>{
@@ -335,7 +338,8 @@ async function setup(config) {
     $('#chooseCloneFile').disabled=true
     $('#cloneFile').disabled=true
     $('#cloneSubmitBtn').disabled=true
-    $('#refreshVoices').disabled=true
+    $('#refreshVoices').disabled=!guest
+    if (guest) $('#refreshVoices').onclick=()=>task(()=>loadSavedVoices(),$('#refreshVoices'))
     $('#previewText').disabled=true
   }
   if (config.configured) {
@@ -479,7 +483,7 @@ async function setup(config) {
     if (!input) {
       const label=document.createElement('label')
       label.className='contact'
-      label.innerHTML=`<input type="checkbox" value="${number}"><bdi dir="ltr" data-user-text>${number}</bdi>`
+      label.innerHTML=`<input type="checkbox" value="${number}"><bdi dir="ltr" data-user-text>${maskMobiles(number)}</bdi>`
       picked.append(label)
       input=label.querySelector('input')
     }
@@ -574,7 +578,7 @@ async function setup(config) {
     setStatus('')
     if (guest) {
       dial.hidden=dial.disabled=true
-      $('#hint').textContent='Sign in to start a negotiation or access saved campaigns.'
+      $('#hint').textContent='Sign in to start a negotiation.'
       return
     }
     if (phone) {
@@ -1227,9 +1231,8 @@ async function init() {
       throw Error((await response.json()).error)
     }
     const config=await response.json()
-    if (config.guest && isSettingsPage()) history.replaceState(null,'','/')
     await setup(config)
-    initCampaignPicker(api,config.guest)
+    initCampaignPicker(api)
     applyRoute()
     return
   }

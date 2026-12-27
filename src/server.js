@@ -1,3 +1,4 @@
+import {maskMobiles} from '../public/phone.js'
 import {localeFiles} from '../public/languages.js'
 import * as hooks from './sarvam/tools.js'
 import * as voice from './sarvam/campaign.js'
@@ -345,6 +346,15 @@ async function respond(run,c,data) {
   }
 }
 
+
+function maskedReport(value) {
+  if (typeof value==='string') return maskMobiles(value)
+  if (Array.isArray(value)) return value.map(maskedReport)
+  if (!value || typeof value!=='object') return value
+  return Object.fromEntries(Object.entries(value).map(([key,v])=>
+    [key,key==='id' && value.calls ? v : maskedReport(v)]))
+}
+
 async function route(req,res) {
   res.setHeader('Cache-Control','no-store')
   res.setHeader('Referrer-Policy','no-referrer')
@@ -383,17 +393,20 @@ async function route(req,res) {
   }
   if (['GET','HEAD'].includes(req.method) && files.has(path))
     return send(files.get(path),staticMime(path),path==='/sw.js'?{'Cache-Control':'no-cache'}:{})
-  if (req.method==='GET' && path==='/config' && !signedIn(req)) {
-    return send({guest:true,configured:false,today:todayIST(),
+  const guest=!signedIn(req)
+  if (req.method==='GET' && path==='/config' && guest) {
+    return send({guest:true,configured:false,today:todayIST(),voices:sarvam.BUILTIN_VOICES,
       phone:{missing:[],contacts:[],cooldown:0,dialingAllowed:false}})
   }
-  if (!dashboardAccess(req,res)) return
   if (req.method==='GET' && path==='/signin') {
+    if (!dashboardAccess(req,res)) return
     res.writeHead(303,{Location:'/'})
     return res.end()
   }
   if (req.method==='GET' && /^\/campaigns(?:\/[a-f0-9-]{36})?\/?$/i.test(path))
     return send(files.get('/index.html'),staticMime('/index.html'))
+  const demoRead=req.method==='POST' && ['/history','/history/detail','/history/conversation','/voices/list'].includes(path)
+  if (guest && !demoRead) return dashboardAccess(req,res)
   if (path==='/config') {
     const {missing,config}=phoneSetup()
     return send({
@@ -413,15 +426,24 @@ async function route(req,res) {
     if (!privateDashboard && !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress))
       throw Error('Sign in to view campaign history.')
     const monitored=new Set([...sessions.values()].map(s=>s.run.historyId))
-    function markStatus(item) {
+    function prepareReport(item) {
       if (item.status==='In progress' && !monitored.has(item.id)) item.status='Last known results'
+      if (!guest) return
+      delete item.campaign
+      delete item.cohort
+      for (const call of item.calls) {
+        // The server looks up provider identifiers from storage for transcript reads.
+        if (call.attemptId) call.attemptId=String(call.attempts.length || 1)
+        if (call.interactionId) call.interactionId=true
+        call.attempts.forEach((attempt,i)=>{attempt.id=String(i+1)})
+      }
     }
     if (path!=='/history') {
       const row=await history.get(data.id)
       if (!row) throw Error('Refresh campaign history and select a campaign.')
       if (path==='/history/detail') {
-        markStatus(row)
-        return send(row)
+        prepareReport(row)
+        return send(maskedReport(row))
       }
       if (path==='/history/advise') {
         if (row.goal==='availability') throw Error('Select a campaign with prices.')
@@ -433,11 +455,11 @@ async function route(req,res) {
       if (path==='/history/translate') {
         await sarvam.translateTurns(conversation.turns,data.target,false,AbortSignal.timeout(60000))
       }
-      return send(conversation)
+      return send(maskedReport(conversation))
     }
     const page=await history.list(data.offset)
-    page.items.forEach(markStatus)
-    return send(page)
+    page.items.forEach(prepareReport)
+    return send(maskedReport(page))
   }
   if (path==='/phone/check' || path==='/start' && data.phone===true) {
     const allowedHost = render ? renderHost : sarvam.setting('PUBLIC_HOST')
@@ -468,7 +490,10 @@ async function route(req,res) {
     return send(await sarvam.extractBillDocument(data.file,name,data.mimeType,lang))
   }
   if (path==='/voices/list') {
-    return send({voices:await sarvam.listClonedVoices()})
+    const voices=await sarvam.listClonedVoices()
+    return send({voices:voices.map(({id,name,language},i)=>({
+      id:guest?'demo-'+i:id,name:maskMobiles(name),language:maskMobiles(language)
+    }))})
   }
   if (path==='/voices/create') {
     if (!data.audio) throw Error('Record or upload a 10–15 second voice sample first.')
@@ -564,7 +589,7 @@ export function createServer() {
   return http.createServer((req,res)=>route(req,res).catch(error=>{
     if (res.headersSent) return res.end()
     res.writeHead(400,{'content-type':'application/json; charset=utf-8'})
-    res.end(JSON.stringify({error:error.message}))
+    res.end(JSON.stringify({error:signedIn(req)?error.message:'This information is currently unavailable.'}))
   }))
 }
 

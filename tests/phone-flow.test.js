@@ -147,7 +147,7 @@ test('speech to registered single call, counter and ceiling with no live service
   const detail=await post('/history/detail',{id:row.id,offset:20})
   assert.deepEqual(detail,row)
   assert.match((await post('/history/detail',{id:'unknown'})).error,/Refresh/)
-  assert.equal(row.calls[0].number,'+919000000000')
+  assert.equal(row.calls[0].number,'+91 XXXXXX0000')
   assert.equal(row.calls[0].quoted,2500)
   assert.equal(row.calls[0].verified,null)
   assert.equal(row.calls[0].detail,'Above limit')

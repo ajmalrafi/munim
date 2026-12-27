@@ -111,7 +111,7 @@ export function campaignCsv(item) {
   return rows.map(r=>r.map(cell).join(',')).join('\r\n')
 }
 
-export function initCampaignPicker(api,guest=false) {
+export function initCampaignPicker(api) {
   const dialog=$('#campaignPicker'),list=$('#pickerList'),info=$('#pickerInfo'),search=$('#historySearch')
   const prev=$('#historyPrev'),next=$('#historyNext'),refresh=$('#refreshPicker')
   const requested=Number(new URLSearchParams(location.search).get('offset'))
@@ -145,10 +145,8 @@ export function initCampaignPicker(api,guest=false) {
     }
   }
   function open() {
-    $('#pickerLogin').hidden=!guest
-    $('#campaignSummaries').hidden=guest
     dialog.showModal()
-    if (!guest) load(offset)
+    load(offset)
   }
   dialog.onclose=()=>{
     seq++

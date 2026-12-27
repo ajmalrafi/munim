@@ -28,7 +28,7 @@ git push -u origin render-ready
 1. In the [Render Dashboard](https://dashboard.render.com), select **New → Blueprint** and connect GitHub repository **ajmalrafi/munim**.
 2. Select branch **render-ready**, Blueprint path **render.yaml**, and name the Blueprint **Munim**. Review the preview for a single **Free** Docker web service in Singapore. No database, disk or worker is needed. If the service name is unavailable, change the name in the Blueprint and push the change before proceeding.
 3. Provide the three secret values below directly in Render and deploy the Blueprint. Do not upload your entire local environment file.
-4. Wait until the service is live. Copy the exact **onrender.com** address assigned by Render. Sign in with username **munim** and your dashboard password. The password protects the whole app, including practice rooms. Do not share it with vendors.
+4. Wait until the service is live. Copy the exact **onrender.com** address assigned by Render. The homepage, campaign reports, CSV exports, available conversations and voice names are public. Review the content before sharing. Use **Sign in** with username **munim** and your dashboard password for dialing, paid features and voice management.
 
 | Render variable | Value |
 | --- | --- |
@@ -89,9 +89,9 @@ The Munim project in Mumbai already has the private `munim_campaigns` table. For
 | SUPABASE_URL | https://oycfsfzpsrskgbupweut.supabase.co |
 | SUPABASE_SECRET_KEY | In [Munim → Settings → API Keys](https://supabase.com/dashboard/project/oycfsfzpsrskgbupweut/settings/api-keys), copy a secret key starting with `sb_secret_` or create a dedicated one for Render. Store it only on the server. |
 
-Open **Campaigns** while signed in. An empty history is expected before the first phone submission. A configuration error means the database is unavailable. Each new single call or campaign batch starts a report before dialing. If the first write fails, no call is submitted. Subsequent failed writes are retried while the run is monitored. Local development without Supabase uses the ignored `.munim-history` folder.
+Open **Campaigns** to see summaries, then select a report in the same tab. An empty history is expected before the first phone submission. A configuration error means the database is unavailable. Each new single call or campaign batch starts a report before dialing. If the first write fails, no call is submitted. Subsequent failed writes are retried while the run is monitored. Local development without Supabase uses the ignored `.munim-history` folder.
 
-Reports contain recipient numbers, the request, price limits, offers, verification status and attempt metadata. Treat downloaded CSV files as private. History excludes recordings, transcripts and credentials. Earlier calls initiated outside Munim are not imported. Wrong numbers require an explicit provider indication or a recognized English, Hindi or Hinglish response. Generic failures stay separate from confirmed unreachable numbers.
+Reports display the last four digits of Indian mobile numbers along with the request, price limits, offers, verification status and attempt metadata. Treat downloaded CSV files as private. History excludes recordings, transcripts and credentials. Earlier calls initiated outside Munim are not imported. Wrong numbers require an explicit provider indication or a recognized English, Hindi or Hinglish response. Generic failures stay separate from confirmed unreachable numbers.
 
 For an answered call, select **View conversation and prices** in the campaign. Munim fetches the conversation from Sarvam on demand while the transcript is available. Older reports with missing prices can display the agent's recorded opening and all-inclusive amount for this view. New runs save recovered figures in the report. These amounts are unverified and do not count toward savings. Review later turns for counteroffers or changes to the order.
 

@@ -56,7 +56,7 @@ flowchart LR
   - On Render (`RENDER=true` or `RENDER_EXTERNAL_HOSTNAME`), outbound calling is **disabled by default** until `VOICE_ENABLE_CALLS=true` is explicitly set.
   - Pre-dial checks verify both public callback routes without placing a call, enforce a 10-minute submission cooldown, require explicit consent confirmation, and write the initial campaign report before submitting calls.
   - Both `/voice/*` endpoints require either `Bearer <VOICE_TOOL_SECRET>` (32+ chars) or HMAC-signed relay headers (`X-Munim-Time`, `X-Munim-Signature`).
-- **Private dashboard access:** When `RENDER=true`, `RENDER_EXTERNAL_HOSTNAME`, or `MUNIM_ADMIN_PASSWORD` is configured, the landing page remains viewable in guest mode while `/signin`, `/campaigns`, `/campaigns/<id>`, and all `POST` API endpoints require HTTP Basic Auth (username `munim`, password `MUNIM_ADMIN_PASSWORD` of at least 20 characters).
+- **Public demo access** Anyone can browse campaign reports, CSV exports, available transcripts and voice names. Indian mobile numbers in campaign data show only the last four subscriber digits. Check free text for other private details before sharing. On Render, sign in as munim with MUNIM_ADMIN_PASSWORD for calls, paid features and voice management.
 - **Minimal stored history:** Campaign reports persist recipient numbers, request details, limits, outcomes, and prices. Audio recordings, transcripts, and credentials are never stored in campaign history; conversations are fetched on demand from Sarvam Analytics.
 
 ## Quick Start

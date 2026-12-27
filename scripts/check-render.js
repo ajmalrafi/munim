@@ -14,7 +14,7 @@ export async function checkRender(origin,secret) {
   const health=await get('/health')
   assert.equal(health.status,200,'Render health check failed.')
   assert.deepEqual(await health.json(),{ok:true,service:'munim'})
-  for (const path of ['/','/app.js','/config']) {
+  for (const path of ['/','/app.js','/config','/campaigns']) {
     const response=await get(path)
     assert.equal(response.status,200,'Expected public home asset at '+path)
     assert.equal(response.headers.has('www-authenticate'),false)
@@ -25,7 +25,7 @@ export async function checkRender(origin,secret) {
       assert.equal(guest.phone.dialingAllowed,false)
     }
   }
-  for (const path of ['/signin','/campaigns']) {
+  for (const path of ['/signin']) {
     const response=await get(path)
     assert.equal(response.status,401,'Expected protected dashboard at '+path)
     assert.match(response.headers.get('www-authenticate')||'',/^Basic realm="Munim"/)
