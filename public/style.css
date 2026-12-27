@@ -890,6 +890,23 @@ header nav{min-height:70px}
 .boardControls{display:contents}
 .market{margin:0 -26px 20px;background:#e1f4ea}
 .market svg{display:block;width:100%;max-height:210px}
+@media(min-width:761px){
+  /* Share one grid row. Extra space goes to the request field, so a long
+     translation or a bill preview never pushes the board past its neighbour. */
+  #brief>.requestPanel{grid-column:1;grid-row:1;align-self:stretch;display:flex;flex-direction:column}
+  #brief #request{flex-grow:1}
+  #brief #retryBrief{align-self:flex-start}
+  #brief #dictate{min-height:72px;padding:14px;gap:12px;font-size:19px;border-radius:15px}
+  #brief #dictate:not(.recording)::before{width:28px;height:28px}
+  #brief .board:has(#sarvamOpts[open]){align-self:stretch}
+  #brief #sarvamOpts[open]{padding-bottom:6px}
+  #brief #sarvamOpts .optBlock{padding-block:7px}
+  #brief #sarvamOpts .optBlock:has(select){
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);align-items:center;gap:10px
+  }
+  #brief #sarvamOpts :is(label,select){margin-block:0}
+  #brief #sarvamOpts .optBlock:has(select) small{display:block;margin:0;font-weight:400}
+}
 .vendor{padding:13px 0;font-size:15px}
 .vendor small{font-size:13px}
 .avatar{width:36px;height:36px;border-radius:50%}
