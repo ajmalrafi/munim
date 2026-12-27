@@ -473,7 +473,7 @@ async function setup(config) {
   updateGoal()
   f.request.setAttribute('aria-required','true')
 
-  const {missing,contacts,cooldown,single,dialingAllowed=true,historyReady=true}=config.phone
+  const {missing,contacts,single,dialingAllowed=true,historyReady=true}=config.phone
   if (single) $('#checkCampaign').textContent='Check call setup'
   const numbers=$('#recipients')
   $('#savedNumbers').innerHTML=contacts.map((c,i)=>`<label class="contact">
@@ -525,10 +525,7 @@ async function setup(config) {
     } catch(err) {return {selected:[],error:err.message}}
   }
   let verified=false
-  let nextCampaign=Date.now()+(cooldown||0),waitTimer
   function updateDial() {
-    clearTimeout(waitTimer)
-    $('#campaignWait').hidden=true
     const {selected,error}=recipients()
     const n=selected.length
     tag.textContent=error?'Check number':n+' selected'
@@ -547,14 +544,6 @@ async function setup(config) {
       dial.textContent=currentReview()?.fields.clarification?.trim()?'Clarify your request above':'Review with AI (uses credits)'
       return
     }
-    const seconds=Math.ceil((nextCampaign-Date.now())/1000)
-    if (seconds>0 && inPhoneMode()) {
-      dial.disabled=true
-      dial.textContent='Next campaign in '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
-      $('#campaignWait').hidden=false
-      waitTimer=setTimeout(updateDial,1000)
-      return
-    }
     dial.disabled=!!error || !verified || !n || !agree.checked
     dial.textContent=
       !n||error?'Enter a valid recipient':!verified?'Check setup above to continue':
@@ -565,8 +554,7 @@ async function setup(config) {
     updateDial()
     $('#phoneInfo').textContent=single?'Checking callbacks…':'Checking Sarvam campaign…'
     try {
-      const check=await api('phone/check')
-      if (Number.isFinite(check.cooldown)) nextCampaign=Date.now()+check.cooldown
+      await api('phone/check')
       if (!inPhoneMode()) return
       verified=true
       markSetupModel('voice-agents')
@@ -586,8 +574,6 @@ async function setup(config) {
     }
   }
   mode.onchange=()=>{
-    clearTimeout(waitTimer)
-    $('#campaignWait').hidden=true
     const phone=inPhoneMode()
     showRequest()
     numbers.hidden=numbers.disabled=!phone

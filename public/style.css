@@ -811,8 +811,14 @@ header nav{min-height:70px}
 .panel{box-shadow:0 5px 16px #143c2f06,0 2px 4px #143c2f04;border-radius:20px}
 .requestPanel,.submitPanel{min-width:0;padding:25px 28px}
 @media(min-width:761px){
-  #brief .board{grid-column:2;grid-row:1 / span 2}
-  #brief .submitPanel{grid-column:1;grid-row:2}
+  #brief .board{grid-column:2;grid-row:1}
+  #brief .board>.submitPanel{
+    padding:14px 0 6px;border:0;border-top:1px solid var(--line);
+    border-radius:0;box-shadow:none;overflow-wrap:anywhere
+  }
+  #brief #phoneSetup{padding:12px;margin-top:12px}
+  #brief #checkCampaign{width:100%;white-space:normal}
+  #brief #start{margin-top:14px;white-space:normal}
 }
 .requestHead label{font:inherit;letter-spacing:inherit;margin:0}
 #count{font-size:13px;font-variant-numeric:tabular-nums}

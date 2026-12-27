@@ -198,4 +198,13 @@ test('speech to registered single call, counter and ceiling with no live service
   for (const turn of turns) assert.equal(turn.translation.text,'Translated '+turn.text)
   await post('/delete',{},practice.owner)
   assert.equal(dials,1)
+  // A second explicit submission can start immediately without a timed lock.
+  assert.equal('cooldown' in await cfg(),false)
+  assert.equal('cooldown' in await post('/phone/check',{}),false)
+  readHistory=false
+  const second=await post('/start',{...payload,contacts:[{number:'90000 00001'}]})
+  assert.ok(second.owner,second.error)
+  assert.notEqual(second.owner,owner)
+  assert.equal(dials,2)
+  assert.equal(request.user_config.user_phone_number,'+919000000001')
 })

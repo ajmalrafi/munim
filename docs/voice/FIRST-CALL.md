@@ -80,7 +80,7 @@ In Deploy → Campaigns → Create Campaign, select the committed agent version 
 - Review the request, quantity, goal, target and private limit. Enter your mobile number or choose a saved contact. Tick the permission checkbox. Click **Place 1 call** and verify the contact and scope in the paid-call dialog. Cancel preserves the draft. Accepting the dialog can queue a real call.
 - As the vendor, accept disclosure and say “बारह सौ रुपये।” When asked, say “सब included है, साढ़े दस बजे आ सकता हूँ।” Try a fixed ₹1,000 total, listen to the readback and confirm the full terms. Answer any permission-to-share question separately. End normally.
 - Check for the submitted cohort, call progress, transcript, matching verified amount, slot and evidence. The server polls approximately every ten seconds. The first call has no competing vendor. An explicit refusal, transcript conflict or missing tool evidence must stay out of the ranking.
-- On timeout, check the Sarvam campaign and call logs before resubmission. A submission can succeed even if the response is lost. The local process applies a ten-minute cooldown. Manage queued calls and cancellations in the provider dashboard. Keep repeat attempts off while testing.
+- On timeout, check the Sarvam campaign and call logs before resubmission. A submission can succeed even if the response is lost. Manage queued calls and cancellations in the provider dashboard. Keep repeat attempts off while testing.
 
 ## Common problems
 

@@ -61,8 +61,6 @@ function staticMime(path) {
   return 'text/html'
 }
 const vendors = ['Vendor A','Vendor B','Vendor C','Vendor D','Vendor E']
-let lastCampaign=0
-const campaignWait=()=>Math.max(0,lastCampaign+600000-Date.now())
 const port = Number(sarvam.setting('PORT') || 4173)
 const host = sarvam.setting('HOST') || (process.env.PORT ? '0.0.0.0' : '127.0.0.1')
 const render = process.env.RENDER==='true' || Boolean(process.env.RENDER_EXTERNAL_HOSTNAME)
@@ -142,7 +140,6 @@ async function start(brief,live,phone,approved,selection,extras={}) {
   const config=phone && voice.select(requirePhone(),selection)
   if (phone) brief=reviewedPhoneBrief(brief,extras)
   brief=validateBrief({...brief,anchor:extras.anchor||null,count:phone?config.numbers.length:3})
-  if (phone && campaignWait()) throw Error('Another campaign was submitted recently. Check call setup again to see the time remaining.')
   if (live && !sarvam.configured()) throw Error('Add the Sarvam key first.')
   if (sessions.size >= 160) throw Error('Session capacity reached. Restart the demo to clear it.')
   const owner = randomUUID()
@@ -167,13 +164,11 @@ async function start(brief,live,phone,approved,selection,extras={}) {
   if (run.voiceId) usedModels.add('content-studio')
   if (phone) {
     for (const c of calls) c.remoteId=randomUUID()
-    lastCampaign=Date.now()
     try {
       await preflight(config,run.signal)
       trackHistory(run,history)
       if (!await run.capture()) throw Error('Cannot save campaign history. Check database settings. No call submitted.')
     } catch (err) {
-      lastCampaign=0
       throw Error('Phone check failed before submission. '+err.message)
     }
     hooks.register(run)
@@ -434,7 +429,7 @@ async function route(req,res) {
   const guest=!signedIn(req)
   if (req.method==='GET' && path==='/config' && guest) {
     return send({guest:true,configured:false,today:todayIST(),voices:sarvam.BUILTIN_VOICES,
-      phone:{missing:[],contacts:[],cooldown:0,dialingAllowed:false}})
+      phone:{missing:[],contacts:[],dialingAllowed:false}})
   }
   if (req.method==='GET' && path==='/signin') {
     if (!dashboardAccess(req,res)) return
@@ -454,7 +449,7 @@ async function route(req,res) {
       voices:sarvam.BUILTIN_VOICES,
       phone:{
         missing,single:sarvam.setting('VOICE_DIAL_MODE')==='single',dialingAllowed,historyReady:history.ready,
-        contacts:voice.contacts(config),cooldown:campaignWait()
+        contacts:voice.contacts(config)
       }
     })
   }
@@ -506,7 +501,7 @@ async function route(req,res) {
     const local=['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
     if (!hostOk || (!privateDashboard && !local) || req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin')
       throw Error('Start phone tests from the configured Munim dashboard.')
-    if (path==='/phone/check') return send({...await preflight(requirePhone()),cooldown:campaignWait()})
+    if (path==='/phone/check') return send(await preflight(requirePhone()))
   }
   if (path==='/transcribe') {
     if (!data.audio) throw Error('Please send a voice clip.')

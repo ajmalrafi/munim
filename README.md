@@ -10,7 +10,7 @@ Every phone campaign requires a Sarvam AI review. Voice input is reviewed after 
 
 - **Ask once, three goals:** Switch between **Bargain** (negotiate a lower total), **Quote** (collect comparable quotes without haggling), and **Availability** (stock, delivery, or capability checks only).
 - **Two contact modes in the UI:**
-  - **Call vendors:** Outbound calling to up to 5 Indian mobile numbers via Sarvam Voice Agents (`single` direct-call mode or `campaign` cohort mode), with a consent checklist, setup verification, cooldown timer, and persistent campaign reports.
+  - **Call vendors:** Outbound calling to up to 5 Indian mobile numbers via Sarvam Voice Agents (`single` direct-call mode or `campaign` cohort mode), with a consent checklist, setup verification, and persistent campaign reports.
   - **Practice negotiation:** Create 3 local vendor rooms (`Vendor A`, `Vendor B`, `Vendor C`) to rehearse negotiations with manual replies and zero phone calls. *(The backend also supports live Sarvam-powered browser vendor rooms via `POST /start` with `live: true` and `phone: false`, exercised by `npm run check:rooms`.)*
 - **Bill anchoring & AI deal advice:** Upload a PDF/image invoice, rate card, or quote screenshot to anchor negotiations with historical pricing, then compare offers with selectable open-weight Token Factory LLMs.
 - **Campaign history & recovery:** Open the **Campaigns** dialog to browse and filter saved runs, then drill into `/campaigns/<id>` for per-vendor status, CSV export, on-demand Sarvam transcript fetch/translation, and post-campaign deal analysis.
@@ -56,7 +56,7 @@ flowchart LR
 - **Verified vs. unverified pricing:** An explicit all-inclusive vendor statement can verify the price when the amounts match supporting evidence. Agreement and savings require a transcript audit matching the confirmed callback. Unverified or trace-only prices are labeled clearly and excluded from savings totals.
 - **Outbound safety gates:**
   - On Render (`RENDER=true` or `RENDER_EXTERNAL_HOSTNAME`), outbound calling is **disabled by default** until `VOICE_ENABLE_CALLS=true` is explicitly set.
-  - Pre-dial checks verify both public callback routes without placing a call, enforce a 10-minute submission cooldown, require explicit consent confirmation, and write the initial campaign report before submitting calls.
+  - Pre-dial checks verify both public callback routes without placing a call, require explicit consent confirmation, and write the initial campaign report before submitting calls.
   - Both `/voice/*` endpoints require either `Bearer <VOICE_TOOL_SECRET>` (32+ chars) or HMAC-signed relay headers (`X-Munim-Time`, `X-Munim-Signature`).
 - **Public demo access** Anyone can browse campaign reports, CSV exports, available transcripts and voice names. Indian mobile numbers in campaign data show only the last four subscriber digits. Check free text for other private details before sharing. On Render, open `/signin` directly and sign in as munim with MUNIM_ADMIN_PASSWORD for calls, paid features and voice management.
 - **Minimal stored history:** Campaign reports persist recipient numbers, request details, limits, outcomes, and prices. Audio recordings, transcripts, and credentials are never stored in campaign history; conversations are fetched on demand from Sarvam Analytics.
