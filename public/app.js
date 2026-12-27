@@ -1,6 +1,6 @@
 import {initLanguage, originalText, t} from './i18n.js'
 import {capture} from './mic.js'
-import {mobileList,pickMobiles,maskMobiles} from './phone.js'
+import {mobileList,pickMobiles} from './phone.js'
 import {typedRequest,requestBrief,needsBudgetReview} from './request.js'
 import {initHistory,initCampaignPicker,languageOptions,advisorOptions,adviceCard,translateLabel} from './history.js'
 
@@ -440,6 +440,15 @@ async function setup(config) {
     if (billAnchor) resetBill()
   }
   const mode=$('#mode'), dial=$('#start'), agree=$('#consent')
+  // Move the same submit control so its review, consent and busy state survive resizing.
+  const mobileActions=dial.parentElement
+  const desktop=window.matchMedia('(min-width: 761px)')
+  function placeSubmit() {
+    if (desktop.matches) $('#brief .requestPanel').append(dial)
+    else mobileActions.append(dial)
+  }
+  desktop.addEventListener('change',placeSubmit)
+  placeSubmit()
   mode.value='phone'
   const inPhoneMode=()=>mode.value==='phone'
   const currentReview=()=>interpreted?.text===f.request.value.trim()?interpreted:null
@@ -482,11 +491,24 @@ async function setup(config) {
   function addChoice(number,checked) {
     let input=picked.querySelector('input[value="'+number+'"]')
     if (!input) {
-      const label=document.createElement('label')
-      label.className='contact'
-      label.innerHTML=`<input type="checkbox" value="${number}"><bdi dir="ltr" data-user-text>${maskMobiles(number)}</bdi>`
-      picked.append(label)
-      input=label.querySelector('input')
+      const row=document.createElement('div')
+      row.className='recipientRow'
+      row.innerHTML='<label class="contact"><input type="checkbox"><bdi dir="ltr" data-user-text></bdi></label><button type="button">Remove</button>'
+      input=row.querySelector('input')
+      input.value=number
+      row.querySelector('bdi').textContent=number
+      const remove=row.querySelector('button')
+      remove.setAttribute('aria-label','Remove '+number)
+      remove.onclick=()=>{
+        const next=row.nextElementSibling || row.previousElementSibling
+        row.remove()
+        if (!picked.childElementCount) $('#pickerStatus').textContent=''
+        agree.checked=false
+        updateDial()
+        const focusTarget=next?.querySelector('button') || $('#recipientNumbers')
+        focusTarget.focus()
+      }
+      picked.append(row)
     }
     if (checked) input.checked=true
   }
@@ -582,8 +604,9 @@ async function setup(config) {
     $('#phoneSetup').hidden=!phone || guest
     setStatus('')
     if (guest) {
-      dial.hidden=dial.disabled=true
-      $('#hint').textContent='Open Campaigns to explore past negotiations, conversations and prices.'
+      dial.disabled=true
+      dial.textContent=phone?'Call vendors':'Create 3 vendor rooms →'
+      $('#hint').textContent='This demo is read-only. Open Campaigns to explore past negotiations, conversations and prices.'
       return
     }
     if (phone) {

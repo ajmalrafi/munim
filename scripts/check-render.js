@@ -1,4 +1,5 @@
 import {createHmac,randomUUID} from 'node:crypto'
+import {readFile} from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import {pathToFileURL} from 'node:url'
 import {setting} from '../src/sarvam/models.js'
@@ -14,10 +15,18 @@ export async function checkRender(origin,secret) {
   const health=await get('/health')
   assert.equal(health.status,200,'Render health check failed.')
   assert.deepEqual(await health.json(),{ok:true,service:'munim'})
-  for (const path of ['/','/app.js','/config','/campaigns']) {
+  const assets=['/','/app.js','/style.css','/phone.js','/sw.js']
+  for (const path of [...assets,'/config','/campaigns']) {
     const response=await get(path)
     assert.equal(response.status,200,'Expected public home asset at '+path)
     assert.equal(response.headers.has('www-authenticate'),false)
+    if (assets.includes(path)) {
+      const name=path==='/'?'index.html':path.slice(1)
+      const local=await readFile(new URL('../public/'+name,import.meta.url),'utf8')
+      const deployed=await response.text()
+      assert.ok(deployed.replaceAll('\r\n','\n')===local.replaceAll('\r\n','\n'),
+        'Render serves a different '+name+'. Check the deployed commit against your local checkout.')
+    }
     if (path==='/config') {
       const guest=await response.json()
       assert.equal(guest.guest,true)

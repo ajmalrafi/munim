@@ -131,11 +131,11 @@
         <fieldset id="recipients" hidden disabled>
           <legend>Vendor phone numbers <span id="recipientCount" class="tag" role="status"></span></legend>
           <label for="recipientNumbers">Enter up to five Indian mobile numbers, one per line or separated by commas.</label>
-          <textarea id="recipientNumbers" rows="2" maxlength="150" dir="ltr" inputmode="tel" autocomplete="off" placeholder="+91 98765 43210" aria-describedby="recipientError"></textarea>
-          <div class="numberActions">
+          <div class="numberEntry">
+            <textarea id="recipientNumbers" rows="1" maxlength="150" dir="ltr" inputmode="tel" autocomplete="off" placeholder="+91 98765 43210" aria-describedby="recipientError"></textarea>
             <button type="button" id="addNumbers">Add to list</button>
-            <button type="button" id="pickContacts" hidden>Select phone contacts</button>
           </div>
+          <button type="button" id="pickContacts" hidden>Select phone contacts</button>
           <small id="pickerStatus" role="status"></small>
           <div id="pickedNumbers"></div>
           <div id="savedNumbers"></div>

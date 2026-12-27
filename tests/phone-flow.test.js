@@ -9,7 +9,7 @@ import {join} from 'node:path'
 // synthetic Sarvam responses, including a callback during the outbound POST.
 test('speech to registered single call, counter and ceiling with no live services',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'munim-report-'))
-  t.after(()=>rm(dir,{recursive:true,force:true}))
+  t.after(()=>rm(dir,{recursive:true,force:true,maxRetries:3,retryDelay:25}))
   Object.assign(process.env,{
     MUNIM_HISTORY_DIR:join(dir,'history'),SUPABASE_URL:'',SUPABASE_SECRET_KEY:'',
     SARVAM_API_KEY:'mock',VOICE_KEY:'mock',VOICE_ORG:'org',VOICE_WORKSPACE:'ws',
@@ -61,6 +61,9 @@ test('speech to registered single call, counter and ceiling with no live service
       if (source==='Unavailable') return new Response(null,{status:503})
       return Response.json({choices:[{message:{content:JSON.stringify(fields)}}]})
     }
+    if (pathname.endsWith('/attempts') && dials===2) return Response.json({items:[
+      {attempt_id:'second-example',connectivity_status:'busy',end_datetime:'2026-12-27T12:33:00Z'}
+    ]})
     if (pathname.endsWith('/attempts')) return Response.json({items:readHistory?
       [{attempt_id:'example',interaction_id:'fixture/test'}]:[]})
     if (pathname.endsWith('/transcripts/fixture%2Ftest')) return Response.json({interaction_id:'fixture/test',
@@ -70,7 +73,7 @@ test('speech to registered single call, counter and ceiling with no live service
     request=JSON.parse(opts.body)
     variables=request.app_config.agent_variables
     scope=variables.job_scope
-    return Response.json({attempt_id:'example'})
+    return Response.json({attempt_id:dials===2?'second-example':'example'})
   })
   let readHistory=false
   const wav=Buffer.alloc(1200)
@@ -207,4 +210,13 @@ test('speech to registered single call, counter and ceiling with no live service
   assert.notEqual(second.owner,owner)
   assert.equal(dials,2)
   assert.equal(request.user_config.user_phone_number,'+919000000001')
+  // Let the asynchronous history writer finish before removing its directory.
+  let saved
+  for (let i=0;i<50;i++) {
+    saved=(await post('/history',{})).items.find(item=>item.calls[0].attemptId==='second-example')
+    if (saved?.status==='Complete') break
+    await new Promise(resolve=>setTimeout(resolve,10))
+  }
+  assert.equal(saved?.status,'Complete')
+  assert.equal(saved.calls[0].outcome,'Busy')
 })

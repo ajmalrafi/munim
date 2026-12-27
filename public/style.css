@@ -222,8 +222,13 @@ summary{cursor:pointer;color:var(--green,#076752);margin-top:15px;font-size:14px
 #recipients legend{padding:0;font-weight:650;margin-bottom:6px}
 #recipientCount{margin-inline-start:6px;vertical-align:middle}
 #recipients>label{font-size:14px;font-weight:400;color:var(--muted)}
-.numberActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.numberActions button{min-height:44px;flex:1 1 auto}
+.numberEntry{display:flex;gap:8px;align-items:center;margin-top:6px}
+#brief .numberEntry #recipientNumbers{flex:1;min-width:0;margin:0;field-sizing:content;max-height:150px;padding:10px;font-size:16px;letter-spacing:normal}
+#addNumbers{flex:none;max-width:40%;min-height:42px;padding:7px 12px;overflow-wrap:anywhere}
+#pickContacts{margin-top:6px;min-height:44px}
+.recipientRow{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line);margin-top:6px}
+#recipients .recipientRow .contact{flex:1;min-width:0;gap:8px;border:0;padding:10px 0;overflow-wrap:anywhere}
+.recipientRow button{padding:6px 10px;min-height:38px;color:#9e382d;border-color:#ebd0cb}
 #budgetWarning{display:block;color:#ad372c;margin-top:8px}
 .historyConversation{margin:10px 0;max-height:380px;overflow:auto;overflow-wrap:anywhere}
 .historyConversation p{padding:10px 12px;margin:6px 0;background:var(--paper);border-radius:10px;color:var(--ink)}
@@ -811,14 +816,26 @@ header nav{min-height:70px}
 .panel{box-shadow:0 5px 16px #143c2f06,0 2px 4px #143c2f04;border-radius:20px}
 .requestPanel,.submitPanel{min-width:0;padding:25px 28px}
 @media(min-width:761px){
-  #brief .board{grid-column:2;grid-row:1}
+  /* Only the request panel sizes the row. Bound the board to its grid area. */
+  #brief{position:relative}
+  #brief>.requestPanel{grid-column:1;grid-row:1}
+  #brief .board{
+    position:absolute;grid-column:2 / 3;grid-row:1 / 2;inset:0 0 auto;
+    max-height:100%;overflow-y:auto
+  }
+  /* Let the illustration yield space before any controls have to scroll. */
+  #brief .market{margin-bottom:10px;flex:0 1 auto;height:165px;min-height:100px}
+  #brief .market svg{height:100%;max-height:165px}
+  #brief .voicePref{flex:none}
+  #brief .voicePref label{margin-bottom:10px}
+  #brief #sarvamOpts{flex:none}
+  #brief #sarvamOpts summary{min-height:44px}
   #brief .board>.submitPanel{
-    padding:14px 0 6px;border:0;border-top:1px solid var(--line);
+    flex:none;padding:10px 0 3px;border:0;border-top:1px solid var(--line);
     border-radius:0;box-shadow:none;overflow-wrap:anywhere
   }
   #brief #phoneSetup{padding:12px;margin-top:12px}
   #brief #checkCampaign{width:100%;white-space:normal}
-  #brief #start{margin-top:14px;white-space:normal}
 }
 .requestHead label{font:inherit;letter-spacing:inherit;margin:0}
 #count{font-size:13px;font-variant-numeric:tabular-nums}
@@ -891,16 +908,31 @@ header nav{min-height:70px}
 .market{margin:0 -26px 20px;background:#e1f4ea}
 .market svg{display:block;width:100%;max-height:210px}
 @media(min-width:761px){
-  /* Share one grid row. Extra space goes to the request field, so a long
-     translation or a bill preview never pushes the board past its neighbour. */
-  #brief>.requestPanel{grid-column:1;grid-row:1;align-self:stretch;display:flex;flex-direction:column}
-  #brief #request{flex-grow:1}
-  #brief #retryBrief{align-self:flex-start}
-  #brief #dictate{min-height:72px;padding:14px;gap:12px;font-size:19px;border-radius:15px}
-  #brief #dictate:not(.recording)::before{width:28px;height:28px}
-  #brief .board:has(#sarvamOpts[open]){align-self:stretch}
+  #brief .requestPanel{padding-block:20px}
+  #brief #contactMode{margin-bottom:8px}
+  #brief #mode{height:38px;margin-top:3px;padding-block:6px}
+  #brief .requestHead h2{font-size:18px;margin:0}
+  #brief .voiceStage{margin-top:4px}
+  #brief .voiceControls{gap:3px}
+  #brief #dictate{min-height:60px;padding:10px;gap:8px;font-size:18px;border-radius:12px}
+  #brief #dictate:not(.recording)::before{width:24px;height:24px}
+  #brief :is(#voiceHint,#requestHelp,#voiceAuto){margin-top:2px;line-height:1.35}
+  #brief .requestPanel textarea{margin-top:5px;padding:8px 11px;line-height:1.4}
+  #brief #request{min-height:86px}
+  #brief #recipientNumbers{min-height:46px}
+  @supports not (field-sizing:content){
+    #brief #request{height:86px}
+  }
+  #brief #recipients,#brief .goals{margin-top:12px}
+  #brief #recipients legend{margin-bottom:2px}
+  #brief :is(#pickerStatus,#recipientCount):empty{display:none}
+  #brief .goals>div{margin-top:4px}
+  #brief .goals label{min-height:42px;padding-block:6px}
+  #brief #start{margin:10px 0 0;min-height:44px;padding:9px 14px;white-space:normal}
   #brief #sarvamOpts[open]{padding-bottom:6px}
-  #brief #sarvamOpts .optBlock{padding-block:7px}
+  #brief #sarvamOpts .optBlock{padding-block:5px}
+  #brief #sarvamOpts .billPicker{margin-block:5px}
+  #brief #sarvamOpts select{height:40px;padding-block:6px}
   #brief #sarvamOpts .optBlock:has(select){
     display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);align-items:center;gap:10px
   }

@@ -2,6 +2,18 @@
 
 Use one Docker web service for the website, Node backend and both Sarvam tools. The free HTTPS address works independently of your PC. Leave the Vercel project and Cloudflare tunnel out of this setup. A new address does not change Sarvam's credential policy.
 
+## Updating the existing service
+
+Push the reviewed commit to `render-ready`. In the existing **munim-sarvam** service, confirm the branch and choose **Manual Deploy → Deploy latest commit**. Keep the existing environment variables. The Blueprint leaves auto-deploy off.
+
+After Render reports the service is live, run this from the same checkout with the matching local `VOICE_TOOL_SECRET`.
+
+~~~powershell
+npm run check:render -- https://munim-sarvam.onrender.com
+~~~
+
+The check compares the deployed home page, scripts, stylesheet and service worker with local files. It also verifies guest access and sends signed test callbacks with disposable references. It does not dial or request AI inference.
+
 ## 1. Push the local changes
 
 From the project root in PowerShell, review the changes before committing. These commands include the existing app edits in the working tree and leave the main branch untouched.
