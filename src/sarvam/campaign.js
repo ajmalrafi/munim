@@ -188,8 +188,8 @@ function disposition(a) {
   if (/wrong number|invalid number|invalid phone|unallocated|number does not exist|no such number/.test(reason)) return 'Wrong number'
   if (/unreachable|not reachable|out of coverage|switched off|out of service|not in service/.test(reason)) return 'Unreachable'
   if (/busy/.test(reason)) return 'Busy'
-  if (/no answer|not answered|unanswered|no pickup|ring timeout/.test(reason)) return 'No answer'
-  if (/rejected|declined/.test(reason)) return 'Declined'
+  if (/reject(?:ed|ion)?\b|declin(?:e|ed)\b/.test(reason)) return 'Declined'
+  if (/no answer|not answered|unanswered|no pick ?up|not picked|ring(?:ing)? timeout|no response/.test(reason)) return 'No answer'
   if (status==='connected') return 'Answered'
   if (/cancel/.test(reason)) return 'Cancelled'
   return status==='failed'?'Failed':a.end_datetime?'Unknown':'Pending'
@@ -242,13 +242,13 @@ export async function applyAttempt(run,c,a,loadTranscript,analyze=review,loadPri
   if (!a.end_datetime && ['Pending','Answered'].includes(item.outcome)) return
   const status=a.connectivity_status
   c.progress=item.outcome
-  if (['Wrong number','Voicemail'].includes(item.outcome)) return endCall(c,item.outcome)
+  if (['Wrong number','Voicemail','Declined'].includes(item.outcome)) return endCall(c,item.outcome)
   if (status==='connected' && !a.interaction_id) {
     c.progress='Waiting for interaction ID'
     return
   }
   if (status!=='connected') {
-    if (/retry|reschedule/i.test(a.next_action_status||'')) {
+    if (/^(?:retry|reschedule|retry_scheduled|rescheduled|scheduled_retry)$/i.test(a.next_action_status||'')) {
       c.progress+=' · retry scheduled'
       c.processed=a.attempt_id
     } else endCall(c,c.progress)
@@ -334,6 +334,28 @@ export async function historyConversation(row,index) {
     try { prices=await readPrices(get,id) } catch { /* Show the conversation without prices. */ }
   }
   return {turns,prices}
+}
+
+export async function historyOffers(row) {
+  const offers=await Promise.all(row.calls.map(async (call,index)=>{
+    let opening=call.opening,reported=call.quoted
+    if (reported==null && call.outcome==='Answered' && call.attemptId && !['Opted out','Withdrawn'].includes(call.detail)) {
+      try {
+        const {prices}=await historyConversation(row,index)
+        opening??=prices.opening
+        reported=prices.quoted
+      } catch { /* Other vendors can still be compared. */ }
+    }
+    const eligible=call.outcome==='Answered' && call.verified>0 && (!row.ceiling || call.verified<=row.ceiling)
+    return {
+      name:'Vendor '+String.fromCharCode(65+index),stage:call.outcome,
+      opening,reported,total:eligible?call.verified:null,slot:call.slot,
+      receipt:{hiddenChargesCaught:call.fees||[]},
+      reason:eligible?'':call.outcome!=='Answered'?call.outcome:call.verified?'Above your limit':'Unverified offer'
+    }
+  }))
+  if (!offers.some(o=>o.total || o.reported || o.opening)) throw Error('No recorded prices to analyse in this campaign.')
+  return offers
 }
 
 export async function sync(run,config) {

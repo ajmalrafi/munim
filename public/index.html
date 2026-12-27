@@ -28,7 +28,7 @@
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
       <select id="pageLanguage" aria-label="Page language"></select>
     </label>
-    <button id="installApp" type="button" class="ghost installBtn" hidden>Install app</button><span id="status" role="status">Connecting…</span></div>
+    <button id="installApp" type="button" class="ghost installBtn" hidden>Install app</button><span id="status" role="status" hidden></span></div>
 </nav></header>
 <dialog id="campaignHistory" aria-labelledby="historyTitle">
   <div class="historyHead row">
@@ -53,7 +53,6 @@
     <li><strong>Your request</strong><p>Speak to detect the goal automatically, or type your request and choose a goal.</p></li>
     <li><strong>Call vendors</strong><p>Add up to five numbers, review the request and confirm permission before dialing.</p></li>
     <li><strong>Practice negotiation</strong><p>Practice with manual replies. No calls are placed.</p></li>
-    <li><strong>AI testing</strong><p>Open Settings to test voice and text in vendor rooms using Sarvam credits.</p></li>
     <li><strong>Quote comparison</strong><p>Include a date and time window in your request to enable booking in vendor rooms.</p><p>A booking needs separate approval from the vendor.</p></li>
   </ol>
   <p id="voiceSetupHint" hidden>Manual replies only. Add SARVAM_API_KEY to .env and restart to enable voice.</p>
@@ -68,32 +67,14 @@
       <h1><span>Ask once.</span> <em>Compare offers.</em></h1>
       <p>Negotiate prices, collect quotes or check availability with vendors.</p>
     </div>
-    <div class="columns">
-      <form id="brief" class="panel" autocomplete="off">
+    <form id="brief" class="columns" autocomplete="off">
+      <div class="panel requestPanel">
         <label id="contactMode">Contact mode
           <select id="mode">
             <option value="phone" selected>Call vendors</option>
             <option value="practice">Practice negotiation</option>
           </select>
         </label>
-        <fieldset id="recipients" hidden disabled>
-          <legend>Vendors</legend>
-          <label for="recipientNumbers">Enter up to five Indian mobile numbers, one per line or separated by commas.</label>
-          <textarea id="recipientNumbers" rows="2" maxlength="150" dir="ltr" inputmode="tel" autocomplete="off" placeholder="+91 98765 43210" aria-describedby="recipientError"></textarea>
-          <div class="numberActions">
-            <button type="button" id="addNumbers">Add to list</button>
-            <button type="button" id="pickContacts" hidden>Select phone contacts</button>
-          </div>
-          <small id="pickerStatus" role="status"></small>
-          <div id="pickedNumbers"></div>
-          <div id="savedNumbers"></div>
-          <small id="recipientError" role="status"></small>
-        </fieldset>
-        <div id="testingBanner" hidden>
-          <strong>AI testing</strong>
-          <p>Voice and text use Sarvam credits. No phone calls.</p>
-          <button type="button" id="exitTesting">Exit AI testing</button>
-        </div>
         <div class="row requestHead"><h2><label for="request">Your request</label></h2><small id="count" translate="no" dir="ltr">0 / 1000</small></div>
         <div class="voiceStage" hidden>
           <div id="voiceWaves" class="voiceWaves" aria-hidden="true">
@@ -133,6 +114,19 @@
           <small id="privateTerms" data-user-text></small>
           <small id="budgetWarning" hidden>Check the price in the vendor request. Write a private limit as “budget 2000” or use AI interpretation before continuing.</small>
         </div>
+        <fieldset id="recipients" hidden disabled>
+          <legend>Vendor phone numbers <span id="recipientCount" class="tag" role="status"></span></legend>
+          <label for="recipientNumbers">Enter up to five Indian mobile numbers, one per line or separated by commas.</label>
+          <textarea id="recipientNumbers" rows="2" maxlength="150" dir="ltr" inputmode="tel" autocomplete="off" placeholder="+91 98765 43210" aria-describedby="recipientError"></textarea>
+          <div class="numberActions">
+            <button type="button" id="addNumbers">Add to list</button>
+            <button type="button" id="pickContacts" hidden>Select phone contacts</button>
+          </div>
+          <small id="pickerStatus" role="status"></small>
+          <div id="pickedNumbers"></div>
+          <div id="savedNumbers"></div>
+          <small id="recipientError" role="status"></small>
+        </fieldset>
         <fieldset class="goals">
           <legend>Goal <small id="detectedGoal" hidden>Detected from voice</small></legend>
           <div>
@@ -141,67 +135,7 @@
             <label><input type="radio" name="goal" value="availability"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-12 5 2 2 4-4"/></svg>Availability</label>
           </div>
         </fieldset>
-        <div class="voicePref">
-          <label for="voiceOutput">Agent voice
-            <select id="voiceOutput">
-              <option value="builtin:shubh">Male · Shubh (Default)</option>
-              <option value="builtin:priya">Female · Priya</option>
-              <option value="__create__">+ Create a new Voice</option>
-            </select>
-          </label>
-        </div>
-        <small id="hint"></small>
-
-
-        <details id="sarvamOpts">
-          <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 2.5 6 5.5 2-5.5 2.5L9 21l-2-6.5L2 12l5-2zM18 2v6m-3-3h6"/></svg><span>Sarvam AI power-ups</span></summary>
-          <div class="optBlock">
-            <label for="billFile">Anchor with past bill or quote <small class="inlineHint">(Document AI · Sarvam Vision + Clef)</small></label>
-            <div class="billPicker">
-              <button type="button" id="chooseBill">Select a file</button>
-              <span id="billName" dir="auto">No file selected</span>
-            </div>
-            <input hidden type="file" id="billFile" accept=".pdf,image/png,image/jpeg,image/webp">
-            <small id="billStatus">Upload an invoice, rate card, or WhatsApp quote screenshot to extract line items &amp; price proof.</small>
-            <div id="billPreview" class="billPreview" hidden></div>
-            <button id="clearBill" type="button" hidden>Remove bill and benchmark</button>
-          </div>
-          <div class="optBlock">
-            <label for="advisorModel">Deal Advisor LLM <small class="inlineHint">(Token Factory)</small></label>
-            <select id="advisorModel">
-              <option value="gemma4">Gemma 4 31B · Token Factory</option>
-              <option value="deepseekv4.1-flash-1017">DeepSeek V4.1 Flash · Token Factory</option>
-              <option value="qwen38-27b">Qwen 3.8 27B · Token Factory</option>
-              <option value="glm5.3-flash">GLM-5.3 Flash · Token Factory</option>
-              <option value="sarvam-105b">Sarvam 105B · Sarvam</option>
-            </select>
-          </div>
-          <div class="optBlock">
-            <label for="subtitleLang">Live regional subtitles <small class="inlineHint">(Mayura / Sarvam-Translate)</small></label>
-            <select id="subtitleLang">
-              <option value="en-IN">English subtitles</option>
-              <option value="hi-IN">Hindi subtitles</option>
-              <option value="ta-IN">Tamil subtitles</option>
-              <option value="te-IN">Telugu subtitles</option>
-              <option value="kn-IN">Kannada subtitles</option>
-              <option value="ml-IN">Malayalam subtitles</option>
-              <option value="mr-IN">Marathi subtitles</option>
-              <option value="bn-IN">Bengali subtitles</option>
-              <option value="gu-IN">Gujarati subtitles</option>
-              <option value="pa-IN">Punjabi subtitles</option>
-              <option value="od-IN">Odia subtitles</option>
-            </select>
-          </div>
-        </details>
-
-        <div id="phoneSetup" hidden>
-          <div id="phoneInfo" role="status"></div>
-          <button type="button" id="checkCampaign">Check campaign</button>
-          <small>This checks the connection without calling. Review the recipient and request before confirming a paid call.</small>
-          <label><input id="consent" type="checkbox"> I have permission from each recipient for an AI call and recording.</label>
-        </div>
-        <button class="primary wide" id="start" disabled>Call vendors</button>
-      </form>
+      </div>
       <section class="panel board">
         <div class="market" aria-hidden="true">
           <svg viewBox="0 0 440 210" fill="none">
@@ -246,12 +180,67 @@
             <path stroke="#24755e" stroke-width="2.5" stroke-linecap="round" d="M161 25q6 0 9 6 4-8 11-8M190 15q4 0 6 4 3-6 8-5"/>
           </svg>
         </div>
-        <div class="row"><h2>Vendor desk</h2><span class="tag">3 in parallel</span></div>
-        <p>Open one link per vendor in separate tabs on this device. Each vendor joins and negotiates independently.</p>
-        <div id="preview"></div>
-        <div class="deskTip"></div>
+        <div class="voicePref">
+          <label for="voiceOutput">Agent voice
+            <select id="voiceOutput">
+              <option value="builtin:shubh">Male · Shubh (Default)</option>
+              <option value="builtin:priya">Female · Priya</option>
+              <option value="__create__">+ Create a new Voice</option>
+            </select>
+          </label>
+        </div>
+        <details id="sarvamOpts" open>
+          <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 2.5 6 5.5 2-5.5 2.5L9 21l-2-6.5L2 12l5-2zM18 2v6m-3-3h6"/></svg><span>Sarvam AI power-ups</span></summary>
+          <div class="optBlock">
+            <label for="billFile">Anchor with past bill or quote <small class="inlineHint">(Document AI · Sarvam Vision + Clef)</small></label>
+            <div class="billPicker">
+              <button type="button" id="chooseBill">Select a file</button>
+              <span id="billName" dir="auto">No file selected</span>
+            </div>
+            <input hidden type="file" id="billFile" accept=".pdf,image/png,image/jpeg,image/webp">
+            <small id="billStatus">Upload an invoice, rate card, or WhatsApp quote screenshot to extract line items &amp; price proof.</small>
+            <div id="billPreview" class="billPreview" hidden></div>
+            <button id="clearBill" type="button" hidden>Remove bill and benchmark</button>
+          </div>
+          <div class="optBlock">
+            <label for="advisorModel">Deal Advisor LLM <small class="inlineHint">(Token Factory)</small></label>
+            <select id="advisorModel">
+              <option value="gemma4">Gemma 4 31B · Token Factory</option>
+              <option value="deepseekv4.1-flash-1017">DeepSeek V4.1 Flash · Token Factory</option>
+              <option value="qwen38-27b">Qwen 3.8 27B · Token Factory</option>
+              <option value="glm5.3-flash">GLM-5.3 Flash · Token Factory</option>
+              <option value="sarvam-105b">Sarvam 105B · Sarvam</option>
+            </select>
+          </div>
+          <div class="optBlock">
+            <label for="subtitleLang">Live regional subtitles <small class="inlineHint">(Mayura / Sarvam-Translate)</small></label>
+            <select id="subtitleLang">
+              <option value="en-IN">English subtitles</option>
+              <option value="hi-IN">Hindi subtitles</option>
+              <option value="ta-IN">Tamil subtitles</option>
+              <option value="te-IN">Telugu subtitles</option>
+              <option value="kn-IN">Kannada subtitles</option>
+              <option value="ml-IN">Malayalam subtitles</option>
+              <option value="mr-IN">Marathi subtitles</option>
+              <option value="bn-IN">Bengali subtitles</option>
+              <option value="gu-IN">Gujarati subtitles</option>
+              <option value="pa-IN">Punjabi subtitles</option>
+              <option value="od-IN">Odia subtitles</option>
+            </select>
+          </div>
+        </details>
       </section>
-    </div>
+      <div class="panel submitPanel">
+        <small id="hint"></small>
+        <div id="phoneSetup" hidden>
+          <div id="phoneInfo" role="status"></div>
+          <button type="button" id="checkCampaign">Check campaign</button>
+          <small>This checks the connection without calling. Review the recipient and request before confirming a paid call.</small>
+          <label><input id="consent" type="checkbox"> I have permission from each recipient for an AI call and recording.</label>
+        </div>
+        <button class="primary wide" id="start" disabled>Call vendors</button>
+      </div>
+    </form>
       <a class="scrollCue" dir="ltr" lang="en" translate="no" href="#sarvamJourney">
         <span class="scrollCueText">Scroll down to explore the 10 Sarvam AI services</span>
         <span class="scrollCueArrow" aria-hidden="true">↓</span>
@@ -576,11 +565,6 @@
       <h1>Voice Studio</h1>
       <p>Clone your own voice with Sarvam Content Studio and choose which voice Munim speaks with in vendor rooms.</p>
     </div>
-    <section class="panel testingSettings">
-      <h2>AI testing</h2>
-      <p>Try voice and text in three vendor rooms. This uses Sarvam credits. No phone calls.</p>
-      <button type="button" id="startAiTesting" disabled>Set up AI testing</button>
-    </section>
     <p id="settingsSetupHint" class="anchorBanner" hidden>Add <code>SARVAM_API_KEY</code> to <code>.env</code> and restart Munim to clone, preview, and manage voices with Sarvam Content Studio.</p>
     <div class="columns settingsGrid">
       <form id="cloneForm" class="panel" autocomplete="off">

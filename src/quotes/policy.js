@@ -74,7 +74,7 @@ function legacyBrief(input) {
 }
 
 export function agentScope(b) {
-  const goals={availability:'Check availability only. Do not ask for a price.',quote:'Collect a quote without bargaining.',bargain:'Negotiate a nonbinding quote.'}
+  const goals={availability:'Check availability only. Do not ask for a price.',quote:'Collect a quote without bargaining.',bargain:'Negotiate a nonbinding quote. On this call, check all charges and use the counter tool to seek a lower total even if the first price is good. Respect a firm price or refusal. Confirm the final total.'}
   const anchorNote = b.anchor?.total ? ` Past invoice benchmark: ${money(b.anchor.total)} all-inclusive.` : ''
   const tone=b.goal==='bargain' ? ' Tone: '+(PERSONAS.has(b.persona)?b.persona:'balanced')+'.' : ''
   return goals[b.goal||'bargain']+tone+' '+scope(b)+anchorNote
@@ -210,26 +210,26 @@ function counter(call,b,prism=null,peerLowest=0) {
     return
   }
   const anchorTotal = b.anchor?.total || 0
-  const leverage = peerLowest > 0 && peerLowest < total ? peerLowest : 0
+  const leverage = peerLowest > 0 && peerLowest < total && (!b.ceiling || peerLowest<=b.ceiling) ? peerLowest : 0
   const targetPrice = b.target || leverage || anchorTotal
-  if (b.goal!=='quote' && !call.firm && call.counters<2 && (targetPrice ? total>targetPrice : !call.counters)) {
+  if (b.goal!=='quote' && !call.firm && call.counters<2 && (!call.counters || total>targetPrice && targetPrice>0)) {
     call.counters++
     const style = b.persona || 'balanced'
     let msg
-    if (call.counters === 1 && leverage) {
+    if (call.counters === 1 && leverage && (!b.target || b.target<=leverage)) {
       msg = style === 'desi_uncle'
         ? `Itna zyada thodi lagta hai ji, doosre vendor ne ${leverage} rupay bola hai. Aap ${b.target || leverage} rupay final kar dijiye.`
         : style === 'polite'
         ? `Ji, ek aur vendor ne ${leverage} rupay bataya hai same kaam ka. Kya aap ${b.target || leverage} rupay tak kar sakte hain?`
         : `Thoda zyada lag raha hai ji, doosre vendor ne ${leverage} rupay bola hai. Aap ${b.target || leverage} rupay tak kar denge kya?`
-    } else if (call.counters === 1 && anchorTotal && total > anchorTotal) {
+    } else if (call.counters === 1 && anchorTotal && total > anchorTotal && (!b.target || b.target<total) && (!b.ceiling || anchorTotal<=b.ceiling)) {
       const askAmount = b.target || anchorTotal
       msg = style === 'desi_uncle'
         ? `Pichla bill ${anchorTotal} rupay ka tha ji, itna zyada nahi chalega. Seedha ${askAmount} rupay final batao.`
         : style === 'polite'
         ? `Ji, pichla bill ${anchorTotal} rupay ka tha. Thoda adjust karke ${askAmount} rupay mein ho sakta hai kya?`
         : `Pichli baar bill ${anchorTotal} rupay ka tha ji. Thoda adjust karke ${askAmount} rupay laga dijiye na.`
-    } else if (b.target) {
+    } else if (b.target && b.target<total) {
       msg = call.counters === 1
         ? (style === 'desi_uncle'
             ? `Itna zyada thodi lagta hai ji, regular kaam hai. Seedha ${b.target} rupay final karo.`

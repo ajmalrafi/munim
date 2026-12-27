@@ -12,15 +12,34 @@ const duration=value=>{
   return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')
 }
 const headings=['Recipient','Outcome','Duration','Opening','Last recorded','Verified','Saved']
+export const languageOptions=selected=>[['en','English'],['hi','Hindi'],['ta','Tamil'],['te','Telugu'],['kn','Kannada'],['ml','Malayalam'],['mr','Marathi'],['bn','Bengali'],['gu','Gujarati'],['pa','Punjabi'],['od','Odia'],['ur','Urdu'],['as','Assamese']]
+  .map(([code,label])=>`<option value="${code}-IN" ${selected===code+'-IN'?'selected':''}>${label}</option>`).join('')
+export const advisorOptions=selected=>[['gemma4','Gemma 4 31B'],['deepseekv4.1-flash-1017','DeepSeek V4.1 Flash'],['qwen38-27b','Qwen 3.8 27B'],['glm5.3-flash','GLM-5.3 Flash'],['sarvam-105b','Sarvam 105B']]
+  .map(([id,label])=>`<option value="${id}" ${id===selected?'selected':''}>${label}</option>`).join('')
+export function adviceCard(advice) {
+  return advice?`<div class="advisorCard" data-user-text>
+    <h3>${esc(advice.winner||'Recommendation')} <span class="pill audit">${esc(advice.model)}</span></h3>
+    <p>${esc(advice.verdict)}</p>
+    <p><strong>Risks</strong> ${esc(advice.risk_note)}</p>
+    <p><strong>Next step</strong> ${esc(advice.next_move)}</p>
+  </div>`:''
+}
+
 function row(call,index) {
   const values=[call.number,call.outcome,duration(call.duration),money(call.opening),money(call.quoted),money(call.verified),money(call.savings)]
   const info=[call.detail,call.availability,call.slot,...(call.fees||[]).map(f=>f.type+' '+money(f.amount))].filter(Boolean)
   return `<div class="historyCall" data-user-text>
+    <b>Vendor ${String.fromCharCode(65+index)}</b>
     <div class="historyValues">${values.map((v,i)=>`<span data-field="${headings[i]}">${esc(v)}</span>`).join('')}</div>
     <div class="historyDetail">${esc(info.join(' · '))}</div>
     ${call.attemptId && (call.interactionId || call.outcome==='Answered')?
-      call.turns ? `<details class="historyConversation" open><summary>Conversation · ${call.turns.length} turns</summary>
-        ${call.turns.map(t=>`<p><strong>${esc(t.speaker)}</strong> <bdi dir="auto">${esc(t.text)}</bdi></p>`).join('')}</details>`
+      call.turns ? `<div class="historyActions">
+        <select aria-label="Translation language">${languageOptions(call.language||'en-IN')}</select>
+        <button type="button" data-translate="${index}">Translate both speakers</button>
+        <small role="status">Uses Sarvam credits.</small></div>
+        <details class="historyConversation" open><summary>Conversation · ${call.turns.length} turns</summary>
+        ${call.turns.map(t=>`<p><strong>${esc(t.speaker)}</strong> <bdi dir="auto">${esc(t.text)}</bdi>
+          ${t.translation?`<span class="subtitle" dir="auto">${esc(t.translation.text)}</span>`:t.translationError?'<small>Translation unavailable</small>':''}</p>`).join('')}</details>`
       : `<button type="button" data-conversation="${index}">View conversation and prices</button><small role="status"></small>` : ''}
     ${call.attempts.length?`<details class="attempts"><summary>Attempt details (${call.attempts.length})</summary>
       ${call.attempts.map(a=>`<p>${esc([stamp(a.started),a.ended&&'Ended '+stamp(a.ended),a.outcome,duration(a.duration),a.language,a.reason].filter(Boolean).join(' · '))}<br>Attempt ${esc(a.id)}</p>`).join('')}</details>`:''}
@@ -42,6 +61,16 @@ export function campaignCard(item) {
       <p data-user-text>${esc(summary.join(' · '))}</p>
       <div class="historyValues historyLabels">${headings.map(h=>'<span>'+h+'</span>').join('')}</div>
       ${item.calls.map(row).join('')}
+      ${item.goal!=='availability' && item.calls.some(c=>c.verified||c.quoted||c.opening||c.outcome==='Answered')?`
+        <section class="historyAnalysis">
+          <h3>Deal analyser</h3>
+          <div class="historyActions">
+            <select aria-label="Deal adviser model">${advisorOptions(item.advice?.model||'gemma4')}</select>
+            <button type="button" class="primary" data-analyse>Analyse campaign</button>
+            <small role="status">Uses Sarvam credits. Reconfirm past prices before ordering.</small>
+          </div>
+          ${adviceCard(item.advice)}
+        </section>`:''}
       <small data-user-text>${esc([item.campaign&&'Campaign '+item.campaign,item.cohort&&'Batch '+item.cohort,'Run '+item.id].filter(Boolean).join(' · '))}</small>
       <button type="button" data-export="${esc(item.id)}">Download CSV</button>
     </div></details>`
@@ -101,26 +130,45 @@ export function initHistory(api) {
   prev.onclick=()=>load(Math.max(0,offset-20))
   next.onclick=()=>load(page.next)
   list.onclick=async e=>{
-    const button=e.target.closest('[data-conversation]')
+    const button=e.target.closest('[data-conversation],[data-translate],[data-analyse]')
     if (button) {
       const item=page.items.find(r=>r.id===button.closest('.historyCard').dataset.id)
-      const index=Number(button.dataset.conversation)
-      const call=item?.calls[index]
-      if (!call) return
+      if (!item || item.busy) return
+      const analyse=button.hasAttribute('data-analyse')
+      const translate=button.hasAttribute('data-translate')
+      const index=Number(button.dataset.conversation??button.dataset.translate)
+      const call=item.calls[index]
+      const choice=button.previousElementSibling?.value
+      const status=button.nextElementSibling
+      if ((analyse && item.advice?.model===choice) || (translate && call.language===choice && call.turns.every(t=>t.translation))) {
+        status.textContent='Already shown below. No extra credits used.'
+        return
+      }
       const request=seq
+      item.busy=true
       button.disabled=true
-      button.nextElementSibling.textContent='Loading conversation…'
+      status.textContent=analyse?'Analysing offers…':translate?'Translating both speakers…':'Loading conversation…'
       try {
-        const {turns,prices}=await api('history/conversation',{id:item.id,index,offset})
+        if (analyse) {
+          const advice=await api('history/advise',{id:item.id,offset,model:choice})
+          if (request!==seq || !dialog.open) return
+          item.advice=advice
+          draw()
+          return
+        }
+        const {turns,prices}=await api(translate?'history/translate':'history/conversation',{id:item.id,index,offset,target:choice})
         if (request!==seq || !dialog.open) return
         call.turns=turns
+        if (translate) call.language=choice
         call.opening??=prices.opening
         call.quoted??=prices.quoted
         if (prices.opening || prices.quoted) call.detail='Recorded by agent · unverified'
         draw()
       } catch(err) {
         button.disabled=false
-        button.nextElementSibling.textContent=err.message
+        status.textContent=err.message
+      } finally {
+        item.busy=false
       }
       return
     }

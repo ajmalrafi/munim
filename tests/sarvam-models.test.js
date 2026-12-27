@@ -21,6 +21,25 @@ function withMockFetch(handler, fn) {
   })
 }
 
+test('translation keeps successful turns, deduplicates repeated lines and retries only missing subtitles',async()=>{
+  const inputs=[]
+  await withMockFetch(async (url,opts)=>{
+    const {input}=JSON.parse(opts.body)
+    inputs.push(input)
+    if (input==='second' && inputs.length===2) return {status:503,body:{}}
+    return {body:{translated_text:input+' translated'}}
+  },async()=>{
+    const turns=[{speaker:'Munim',text:'first'},{speaker:'Vendor',text:'second'},{speaker:'Vendor',text:'first'}]
+    const signal=new AbortController().signal
+    await sarvam.translateTurns(turns,'en-IN',false,signal)
+    assert.equal(turns[1].translationError,true)
+    assert.equal(turns[2].translation.text,'first translated')
+    await sarvam.translateTurns(turns,'en-IN',false,signal)
+    assert.equal(turns[1].translation.text,'second translated')
+    assert.deepEqual(inputs,['first','second','second'])
+  })
+})
+
 test('transcribeRequest uses Dictate first and maps Odia od-IN to or-IN, falling back to Saaras v4 on error', async () => {
   const calls = []
   await withMockFetch(async (url, opts) => {

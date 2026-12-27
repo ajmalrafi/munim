@@ -230,7 +230,7 @@ function view({run,call}) {
       awaitingTime:!!c.awaitingTime,sharePrice:!!c.sharePrice,slot:c.slot||c.liveQuote?.slot||'',
       expires:c.expires,proof:c.proof,prism:c.prism,floorStopped:!!c.floorStopped,
       busy:!!c.controller,reason:eligibility(c,brief),
-      turns:c.turns.map(({speaker,text,time,prism,translation,roman})=>({speaker,text,time,prism,translation,roman}))
+      turns:c.turns.map(({speaker,text,time,prism,translation,roman,translationError})=>({speaker,text,time,prism,translation,roman,translationError}))
     }))}
 }
 
@@ -392,14 +392,24 @@ async function route(req,res) {
   }
   if (req.method!=='POST' || req.headers['x-munim']!=='browser') throw Error('Invalid request.')
   const data=await bodyOf(req)
-  if (path==='/history' || path==='/history/conversation') {
+  if (['/history','/history/conversation','/history/translate','/history/advise'].includes(path)) {
     if (!privateDashboard && !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress))
       throw Error('Sign in to view campaign history.')
     const page=await history.list(data.offset)
-    if (path==='/history/conversation') {
+    if (path!=='/history') {
       const row=page.items.find(item=>item.id===data.id)
-      if (!row || !Number.isInteger(data.index) || !row.calls[data.index]) throw Error('Refresh campaign history and select a vendor.')
-      return send(await voice.historyConversation(row,data.index))
+      if (!row) throw Error('Refresh campaign history and select a campaign.')
+      if (path==='/history/advise') {
+        if (row.goal==='availability') throw Error('Select a campaign with prices.')
+        const offers=await voice.historyOffers(row)
+        return send(await sarvam.adviseQuotes(row,offers,null,data.model,AbortSignal.timeout(45000)))
+      }
+      if (!Number.isInteger(data.index) || !row.calls[data.index]) throw Error('Refresh campaign history and select a vendor.')
+      const conversation=await voice.historyConversation(row,data.index)
+      if (path==='/history/translate') {
+        await sarvam.translateTurns(conversation.turns,data.target,false,AbortSignal.timeout(60000))
+      }
+      return send(conversation)
     }
     const monitored=new Set([...sessions.values()].map(s=>s.run.historyId))
     for (const item of page.items) {
@@ -474,23 +484,11 @@ async function route(req,res) {
     const selected=run.calls[data.id]
     if (path==='/translate') {
       const target = data.target || run.subtitleLang || 'en-IN'
-      run.subtitleLang = target
-      const wantRoman = data.roman === true
       const targets = selected ? [selected] : run.calls
-      await Promise.all(targets.flatMap(c => c.turns.filter(t => t.speaker !== 'Munim').map(async t => {
-        if (!t.translation || t.translation.targetLanguage !== target) {
-          const tr = await sarvam.translateText(t.text, target, 'auto', run.signal)
-          t.translation = tr
-          run.usedModels.add(tr.model || 'mayura:v1')
-        }
-        if (wantRoman && !t.roman) {
-          const src = t.translation?.sourceLanguage || 'hi-IN'
-          if (src !== 'en-IN') {
-            const rl = await sarvam.transliterateText(t.text, src, 'en-IN', run.signal).catch(()=>null)
-            if (rl) t.roman = rl.text
-          }
-        }
-      })))
+      const turns=targets.flatMap(c=>c.turns)
+      await sarvam.translateTurns(turns,target,data.roman===true,run.signal)
+      run.subtitleLang=target
+      for (const turn of turns) if (turn.translation) run.usedModels.add(turn.translation.model)
       return send(view(session))
     }
     if (path==='/advise') {

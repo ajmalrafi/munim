@@ -339,6 +339,34 @@ export async function translateText(text, targetLanguage='en-IN', sourceLanguage
   }
 }
 
+// Keep both sides in order. Bound concurrency and retain successful turns
+// when an individual translation is unavailable.
+export async function translateTurns(turns,target,roman,signal) {
+  if (safeLanguage(target)==='unknown') throw Error('Choose a subtitle language.')
+  const queue=turns.filter(t=>t.text?.trim())
+  const translations=new Map()
+  async function worker() {
+    while (queue.length && !signal.aborted) {
+      const t=queue.shift()
+      try {
+        if (t.translation?.targetLanguage!==target) {
+          delete t.translation
+          if (!translations.has(t.text)) translations.set(t.text,translateText(t.text,target,'auto',signal))
+          t.translation=await translations.get(t.text)
+        }
+        const src=t.translation.sourceLanguage||'hi-IN'
+        if (roman && !t.roman && src!=='en-IN')
+          t.roman=(await transliterateText(t.text,src,'en-IN',signal)).text
+        delete t.translationError
+      } catch {
+        t.translationError=true
+      }
+    }
+  }
+  await Promise.all(Array.from({length:3},worker))
+  signal.throwIfAborted()
+}
+
 export async function transliterateText(text, sourceLanguage='hi-IN', targetLanguage='en-IN', signal) {
   const clean = String(text || '').trim()
   if (!clean) throw new Error('Nothing to transliterate.')
@@ -478,16 +506,19 @@ export async function adviseQuotes(brief, calls, anchor, model='gemma4', signal)
     vendor: c.name,
     stage: c.stage,
     opening_inr: c.opening || 0,
-    final_inr: c.total || 0,
+    last_reported_inr: c.reported ?? c.total ?? null,
+    final_inr: c.reason ? null : c.total || null,
     slot: c.slot || '',
-    eligible: !c.reason,
+    eligible: !c.reason && c.total>0,
     reason: c.reason || '',
     fees_caught: c.receipt?.hiddenChargesCaught || [],
     prism: c.prism || null
   }))
   const result = await extract(
     `You are Munim's deal advisor. Compare vendor quotes, hidden fees, Sarvam Prism floor probabilities, and any past bill anchor.
-    Give a crisp, practical recommendation for the buyer in plain English. Never invent prices not in the input.`,
+    Give a crisp, practical recommendation for the buyer in plain English. Never invent prices not in the input.
+    Only vendors marked eligible can win. Use their exact vendor label. Never count unverified amounts as final or claim savings from them.
+    When no vendor is eligible, explain what is missing and what to confirm next. Historical prices require reconfirmation before ordering.`,
     { brief: { request: brief.request, goal: brief.goal, target: brief.target, ceiling: brief.ceiling }, anchor: anchor || null, vendors: summary },
     {
       winner: { type: 'string' },
@@ -498,6 +529,8 @@ export async function adviseQuotes(brief, calls, anchor, model='gemma4', signal)
     signal,
     chosen
   )
+  if (!summary.some(c=>c.eligible)) result.winner='No verified offer'
+  else if (!summary.some(c=>c.eligible && c.vendor===result.winner)) result.winner='Review verified offers'
   return { ...result, model: chosen }
 }
 
@@ -531,6 +564,7 @@ function supportedGoal(text, predicted, range) {
   if (stockOnly.test(text) || /صرف\s*(?:دستیابی|اسٹاک)|(?:قیمت|دام|ریٹ)\s*(?:مت|نہ)\s*پوچھ|\bsirf (?:stock|availability)\b/i.test(text)) return 'availability'
   if (fixed.test(text) || /(?:مول\s*بھاؤ|بھاؤ تاؤ|بارگین)\s*(?:مت|نہ)|\b(?:bargain|mol bhaav) mat\b/i.test(text)) return 'quote'
   if (/\b(?:quote only|only (?:a )?quote|just (?:a )?quote)\b/i.test(text)) return 'quote'
+  if (/\b(?:get|secure|negotiate|ask for) (?:me )?(?:the |their )?(?:best|lowest)(?: possible)? (?:price|rate|deal)\b/i.test(text)) return 'bargain'
   if (negotiate.test(text) || /مول\s*بھاؤ|بھاؤ تاؤ|بارگین|(?:ریٹ|قیمت|دام)\s*کم\s*کر/.test(text)) return 'bargain'
   if (/صرف\s*(?:قیمت|دام|ریٹ|کوٹیشن)|\bsirf (?:daam|rate|price|quote)\b/i.test(text)) return 'quote'
   if (range?.low && predicted!=='availability' && /\b(?:desired range|target range|ceiling|highest you can go)\b/i.test(text)) return 'bargain'
@@ -580,7 +614,7 @@ export async function brief(text,today) {
     Decide the purpose from the speaker's verbs, not the merchandise:
     "Ask wholesalers for quotations for fifty chairs" => quote. "क्या दुकान में ये मॉडल है? दाम मत पूछना" => availability.
     "थोड़ा रेट कम करवा दो" => bargain. "Find suppliers and check their price and stock" => quote.
-    Obtain a price or supplier quotation = quote, even if sourcing or availability is also mentioned. Check stock, capability or sourcing alone = availability. Bargain only for explicit negotiation.
+    Obtain a price or supplier quotation = quote, even if sourcing or availability is also mentioned. Check stock, capability or sourcing alone = availability. Bargain when asked to negotiate or get the best possible price. Respect requests to collect only a quote.
     If bargaining is requested with a whole-order desired range, the lower end is the target and the upper end is the private ceiling. A separately stated hard maximum must never be exceeded. Quote-only and stock-only instructions take precedence over a budget.
     Set persona to polite for a gentle approach, desi_uncle for a direct skeptical approach, otherwise balanced.
     Write request in simple English for the vendor. Keep original item, exact count, specifications, brands, terms, MOQ, delivery and requested inclusions. No AC or service defaults.

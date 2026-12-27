@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto'
 import {mkdtemp,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {applyAttempt,launch,sync,tracePrices} from '../src/sarvam/campaign.js'
+import {applyAttempt,launch,sync,tracePrices,historyOffers} from '../src/sarvam/campaign.js'
 import {report,trackHistory,historyStore} from '../src/history.js'
 import {campaignCard,campaignCsv} from '../public/history.js'
 
@@ -72,6 +72,31 @@ test('direct batch isolates callbacks and results, including an uncertain submis
   assert.equal(data.mode,'Campaign')
   assert.deepEqual(data.calls.map(c=>c.attemptId),['a1',null,'a3'])
   assert.deepEqual(data.calls.map(c=>c.outcome),['Busy','Submission uncertain','No answer'])
+})
+
+test('missed and rejected attempts end without extra calls or review',async()=>{
+  for (const [status,next,outcome] of [['rejected','retry','Declined'],['no_answer','no_retry','No answer'],['not_picked_up','','No answer']]) {
+    const run=fixture(), c=run.calls[0]
+    await applyAttempt(run,c,{...once,connectivity_status:status,next_action_status:next},never,never)
+    assert.equal(c.stage,'closed')
+    assert.equal(report(run).calls[0].outcome,outcome)
+    assert.equal(report(run).calls[0].quoted,null)
+  }
+})
+
+test('history analysis separates verified, over-budget, unanswered and unconfirmed records',async()=>{
+  const row={goal:'bargain',ceiling:1800,calls:[
+    {number:'private',outcome:'Answered',verified:1750,quoted:1750},
+    {outcome:'No answer'}, {outcome:'Answered',quoted:1400},
+    {outcome:'Answered',verified:1900,quoted:1900}
+  ]}
+  const offers=await historyOffers(row)
+  assert.deepEqual(offers.map(o=>o.total),[1750,null,null,null])
+  assert.equal(offers[2].reported,1400)
+  assert.doesNotMatch(JSON.stringify(offers),/private/)
+  await assert.rejects(historyOffers({calls:[row.calls[1]]}),/No recorded prices/)
+  const card=campaignCard({...row,calls:row.calls.map(c=>({...c,attempts:[]}))})
+  assert.match(card,/Analyse campaign/)
 })
 
 test('history separates wrong numbers, no answer, busy, unreachable and failed calls',async()=>{

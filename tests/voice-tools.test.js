@@ -135,6 +135,25 @@ test('phone bargaining may counter an expensive opening but never confirm above 
   assert.equal(c.put('confirmed',2000),'finish')
 })
 
+test('each flexible phone vendor gets a counter even at or below target, never an upward bid',t=>{
+  const [a,b,c]=fixture(t,1000,{goal:'bargain',target:1000,ceiling:2000})
+  for (const [vendor,amount] of [[a,1000],[b,900]]) {
+    assert.equal(vendor.price(amount,''),'compare')
+    assert.deepEqual(vendor.compare(),{action:'ask_best',amount_inr:0,revision:2})
+    assert.equal(vendor.put('all_in',amount-50),'readback')
+  }
+  assert.equal(c.price(950,'',true),'readback')
+})
+
+test('a repeated all-in amount after bargaining needs readback and explicit confirmation',t=>{
+  const [vendor]=fixture(t,0,{goal:'bargain',target:1000,ceiling:1600})
+  assert.equal(vendor.price(1500,''),'compare')
+  assert.equal(vendor.compare().action,'ask_target')
+  assert.equal(vendor.put('all_in',1500),'readback')
+  assert.equal(vendor.c.liveQuote.phase,'priced')
+  assert.equal(vendor.put('confirmed',1500),'finish')
+})
+
 test('unscheduled wholesale phone quotes accept an empty slot and skip negotiation',t=>{
   const [vendor]=fixture(t,0,{goal:'quote',target:0,ceiling:0})
   assert.equal(vendor.price(175000,''),'readback')

@@ -51,10 +51,15 @@ function eligiblePeer(run,call,now) {
   return best
 }
 
+function shouldBargain(b,q,amount) {
+  // A target is a guide, never a reason to accept the first flexible price.
+  return b.goal!=='quote' && !q.firm && q.rounds<2 &&
+    (!q.rounds || !b.target || amount>b.target)
+}
+
 function counter(run,call,now) {
   const q=call.liveQuote
-  if (q.phase!=='priced' || q.firm || q.rounds>=2 ||
-      run.brief.goal==='quote' || run.brief.target && q.amount<=run.brief.target) return answer('readback',q.revision)
+  if (q.phase!=='priced' || !shouldBargain(run.brief,q,q.amount)) return answer('readback',q.revision)
   if (q.rounds===1) return answer('ask_best',q.revision)
   const peer=eligiblePeer(run,call,now)
   if (peer<q.amount && (!run.brief.ceiling || peer<=run.brief.ceiling)) return answer('match',q.revision,peer)
@@ -120,13 +125,14 @@ function applyTool(entry,name,input,now) {
     call.progress='Checking fees'
   } else if (event==='all_in' && !share && validSlot &&
       (q.phase==='opening' || q.phase==='priced' && q.decision && q.decision.action!=='readback')) {
-    if (q.phase==='priced' && (q.slot!==slot || !firm && amount>=q.amount)) return stop
+    if (q.phase==='priced' && (q.slot!==slot || !firm && amount>q.amount)) return stop
+    const unchanged=q.phase==='priced' && amount===q.amount
     q.baseline??=amount
     q.slot=slot
     q.amount=amount
-    q.firm=firm || q.firm===true
+    q.firm=firm || unchanged || q.firm===true
     delete q.decision
-    action=b.goal==='quote' || q.firm || q.rounds>=2 || b.target && amount<=b.target ? 'readback' : 'compare'
+    action=shouldBargain(b,q,amount) ? 'compare' : 'readback'
     if (action==='readback' && b.ceiling && amount>b.ceiling) {
       q.phase='over_limit'
       call.progress='Above your limit'

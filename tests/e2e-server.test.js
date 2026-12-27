@@ -87,22 +87,29 @@ test('E2E HTTP flow: /health, /config, /start, /join, /reply, /book, /decision, 
   })
 })
 
-test('Workspace defaults to calls, isolates AI testing and keeps the Sarvam showcase in English', async () => {
+test('Workspace prioritises the request, keeps voice controls in the illustrated panel and isolates the showcase', async () => {
   await withServer(async base => {
     const html=await (await fetch(base+'/')).text()
     const workspace=html.split('<section id="settings"')[0]
     const mode=workspace.match(/<select id="mode">([\s\S]*?)<\/select>/)[1]
     assert.deepEqual([...mode.matchAll(/value="([^"]+)"/g)].map(match=>match[1]),['phone','practice'])
     assert.match(mode, /value="phone" selected>Call vendors/)
-    assert.doesNotMatch(workspace, /id="startAiTesting"|id="voiceLang"/)
-    assert.match(html, /<section id="settings"[\s\S]*id="startAiTesting"/)
+    assert.doesNotMatch(html,/startAiTesting|testingBanner|AI testing|id="voiceLang"/)
+    assert.doesNotMatch(workspace,/Vendor desk|Voice Agents setup/)
+    assert.match(workspace,/id="status" role="status" hidden/)
+    const controls=['mode','dictate','request','recipientNumbers','voiceOutput','sarvamOpts','phoneSetup','start']
+    const positions=controls.map(id=>workspace.indexOf('id="'+id+'"'))
+    assert.ok(positions.every((pos,i)=>pos>=0 && (!i || pos>positions[i-1])))
+    const board=workspace.split('<section class="panel board">')[1].split('</section>')[0]
+    for (const id of ['voiceOutput','sarvamOpts','billFile','advisorModel','subtitleLang'])
+      assert.ok(board.includes('id="'+id+'"'),id)
     assert.match(workspace, /id="voiceAuto">Auto-detect/)
     assert.match(workspace, /id="pickContacts"/)
     assert.match(workspace, /<textarea id="recipientNumbers"/)
     assert.doesNotMatch(workspace, /name="(?:date|start|end|target|ceiling|persona)"/)
     assert.equal((await fetch(base+'/request.js')).status,200)
     assert.match(workspace, /<section id="sarvamJourney" dir="ltr" lang="en" translate="no"/)
-    assert.match(workspace, /<\/form>\s*<section class="panel board">\s*<div class="market"/)
+    assert.match(board, /<div class="market"/)
     const styles=await (await fetch(base+'/style.css')).text()
     assert.doesNotMatch(styles, /\.market\s*\{[^}]*display:\s*none/)
   })

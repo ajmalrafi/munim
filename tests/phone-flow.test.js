@@ -42,7 +42,16 @@ test('speech to registered single call, counter and ceiling with no live service
       return localFetch(base+pathname,opts)
     }
     if (pathname==='/v2/dictate') return Response.json({text:transcript,language_code:'en-IN'})
+    if (pathname==='/translate') return Response.json({translated_text:'Translated '+JSON.parse(opts.body).input})
     if (pathname==='/v2/chat/completions') {
+      if (readHistory) {
+        const payload=JSON.parse(opts.body)
+        const input=JSON.parse(payload.messages.at(-1).content)
+        assert.equal(input.vendors[0].final_inr,null)
+        assert.equal(input.vendors[0].last_reported_inr,2500)
+        assert.doesNotMatch(JSON.stringify(input),/9000000000/)
+        return Response.json({choices:[{message:{content:JSON.stringify({winner:'Vendor A',verdict:'Review the total',risk_note:'Unverified',next_move:'Ask again'})}}]})
+      }
       const fields={request:'100 samosas',goal:'quote',persona:'polite',locality:'Pune',
         date:'',start:'',end:'',target:0,ceiling:0,clarification:'',timingEvidence:'',priceEvidence:''}
       return Response.json({choices:[{message:{content:JSON.stringify(fields)}}]})
@@ -70,6 +79,8 @@ test('speech to registered single call, counter and ceiling with no live service
     ['صرف دستیابی چیک کریں، قیمت مت پوچھیں','availability',0,0],
     ['سو سموسوں کے لیے مول بھاؤ کریں','bargain',0,0],
     ['صرف قیمت پوچھیں، مول بھاؤ نہ کریں','quote',0,0],
+    ['Get the best price from each vendor for 100 samosas','bargain',0,0],
+    ['Get the best price for 100 samosas without bargaining','quote',0,0],
     ['Sirf stock check karo','availability',0,0],
     ['Rate poochna, bargain mat karna','quote',0,0],
     ['Negotiate for 100 samosas. Budget 1000 to 2500. Hard cap 2000.','bargain',1000,2000],
@@ -143,5 +154,19 @@ test('speech to registered single call, counter and ceiling with no live service
   readHistory=true
   const conversation=await post('/history/conversation',{id:row.id,index:0,interactionId:'ignored'})
   assert.deepEqual(conversation.turns,[{speaker:'Vendor',text:'Offer'},{speaker:'Munim',text:'Thanks'}])
+  const translated=await post('/history/translate',{id:row.id,index:0,target:'hi-IN'})
+  assert.deepEqual(translated.turns.map(t=>t.translation.text),['Translated Offer','Translated Thanks'])
+  const advice=await post('/history/advise',{id:row.id,model:'gemma4'})
+  assert.equal(advice.winner,'No verified offer')
+  assert.equal(advice.verdict,'Review the total')
+  const practice=await post('/start',{live:false,brief:{request:'100 samosas',goal:'bargain'}})
+  const vendor=(await post('/state',{},practice.owner)).calls[0].token
+  await post('/join',{consent:true},vendor)
+  await post('/reply',{index:1,intent:'offer',total:1700,text:'My price is 1700'},vendor)
+  const view=await post('/translate',{target:'hi-IN'},practice.owner)
+  const turns=view.calls[0].turns
+  assert.deepEqual(turns.map(t=>t.speaker),['Munim','Vendor A','Munim'])
+  for (const turn of turns) assert.equal(turn.translation.text,'Translated '+turn.text)
+  await post('/delete',{},practice.owner)
   assert.equal(dials,1)
 })

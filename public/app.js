@@ -2,7 +2,7 @@ import {initLanguage, originalText, t} from './i18n.js'
 import {capture} from './mic.js'
 import {mobileList,pickMobiles} from './phone.js'
 import {typedRequest,requestBrief,needsBudgetReview} from './request.js'
-import {initHistory} from './history.js'
+import {initHistory,languageOptions,advisorOptions,adviceCard} from './history.js'
 
 const $ = s=>document.querySelector(s)
 const escape = value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
@@ -12,7 +12,6 @@ const urlFor = token=>location.origin+'/#'+token
 const last = c=>c.turns.length-1
 const stages = {answered:'Answered',dialing:'Submitted · awaiting attempt',invited:'Waiting to join',opening:'Getting price',probe:'Checking fees',counter:'Negotiating',readback:'Checking terms',quoted:'Quote received',closed:'Ended'}
 const isTalking = c=>['opening','probe','counter','readback'].includes(c.stage)
-const names = ['Vendor A','Vendor B','Vendor C']
 // Service anchors share the fragment with server-generated room UUIDs.
 function roomToken() {
   const hash=location.hash.slice(1)
@@ -247,6 +246,7 @@ function setStatus(text, ok=true) {
 function renderStatus() {
   const el=$('#status')
   el.textContent=navigator.onLine ? currentStatus?.text || '' : 'Offline'
+  el.hidden=!el.textContent
   el.classList.toggle('off',!navigator.onLine || !currentStatus?.ok)
 }
 
@@ -429,8 +429,7 @@ async function setup(config) {
   }
   const mode=$('#mode'), dial=$('#start'), agree=$('#consent')
   mode.value='phone'
-  let aiTesting=false
-  const inPhoneMode=()=>!aiTesting && mode.value==='phone'
+  const inPhoneMode=()=>mode.value==='phone'
   function updateGoal() {
     $('#detectedGoal').hidden=true
     const stock=f.goal.value==='availability'
@@ -464,7 +463,6 @@ async function setup(config) {
   updateGoal()
   f.request.setAttribute('aria-required','true')
 
-  const rooms=()=>{$('#preview').innerHTML=names.map((name,i)=>`<div class="vendor row">${avatar(i)}<strong>${name}</strong><small>Room 0${i+1}</small></div>`).join('')}
   const {missing,contacts,cooldown,single,dialingAllowed=true,historyReady=true}=config.phone
   if (single) $('#checkCampaign').textContent='Check call setup'
   const numbers=$('#recipients')
@@ -505,10 +503,7 @@ async function setup(config) {
       if (err.name!=='AbortError') $('#pickerStatus').textContent='Contact selection unavailable. Type or paste numbers instead.'
     } finally {picker.disabled=false}
   }
-  const desk=$('#preview').closest('section')
-  const tag=desk.querySelector('.tag'), help=desk.querySelector('p')
-  const intro=originalText(help)
-  const tip=$('#preview').nextElementSibling
+  const tag=$('#recipientCount')
   function recipients() {
     const saved=contacts.filter((c,i)=>$('#tester'+i)?.checked)
     try {
@@ -564,43 +559,23 @@ async function setup(config) {
       updateDial()
     }
   }
-  $('#startAiTesting').disabled=!appConfigured
-  $('#startAiTesting').onclick=()=>{
-    aiTesting=true
-    mode.onchange()
-    location.hash=''
-  }
-  $('#exitTesting').onclick=()=>{
-    aiTesting=false
-    mode.onchange()
-    mode.focus()
-  }
   mode.onchange=()=>{
     const phone=inPhoneMode()
-    $('#contactMode').hidden=aiTesting
-    $('#testingBanner').hidden=!aiTesting
     numbers.hidden=numbers.disabled=!phone
     verified=false
     agree.checked=false
     $('#phoneSetup').hidden=!phone
-    setStatus(phone?'Voice Agents setup':aiTesting?'AI testing':'Practice negotiation',!phone||!missing.length)
-    help.textContent=phone?'Compare quotes from up to five vendors. Each selected number receives a separate call.':intro
-    tip.innerHTML=phone?'<h3>Before calling</h3><p>Check that your campaign is active, retries are off and every recipient has agreed to the call.</p>':''
+    setStatus('')
     if (phone) {
-      if (single) tip.textContent='Review every number and the vendor request. Confirm permission for each call.'
-      $('#preview').replaceChildren()
       $('#hint').textContent=historyReady?'Calls use Sarvam credits. Campaign history saves recipient numbers, outcomes and prices.':'Set SUPABASE_URL and SUPABASE_SECRET_KEY on the server to save campaign history.'
       $('#phoneInfo').textContent=missing.length?'Set in .env and restart: '+missing.join(', '):single?'Ready for a callback check.':'Ready for a read-only campaign check.'
       $('#checkCampaign').disabled=!!missing.length
       updateDial()
       return
     }
-    rooms()
-    tag.textContent='3 in parallel'
     dial.disabled=false
     dial.textContent='Create 3 vendor rooms →'
-    $('#hint').textContent=aiTesting ? 'Voice and text use Sarvam credits. No phone calls.' :
-      'Practice with manual replies. No calls are placed.'
+    $('#hint').textContent='Practice with manual replies. No calls are placed.'
   }
   mode.onchange()
   $('#brief').onsubmit=async e=>{
@@ -636,7 +611,7 @@ async function setup(config) {
       const voice=voicePayload()
       const {owner}=await api('start',{
         brief,
-        live:phone||aiTesting,
+        live:phone,
         phone,
         approved:phone,
         contacts:chosen.map(c=>c.id||{number:c.number}),
@@ -802,6 +777,7 @@ function transcript(c) {
     </small>
     <div><bdi data-user-text>${escape(t.text)}</bdi></div>
     ${t.translation?`<div class="subtitle"><strong>Subtitle (${escape(t.translation.model||'mayura:v1')}${t.translation.sourceLanguage?' · '+escape(t.translation.sourceLanguage)+'→'+escape(t.translation.targetLanguage||''):''}):</strong> <bdi data-user-text>${escape(t.translation.text)}</bdi></div>`:''}
+    ${t.translationError?'<small>Translation unavailable</small>':''}
     ${t.roman?`<div class="roman">Romanized: <bdi data-user-text>${escape(t.roman)}</bdi></div>`:''}</div>`).join('')
 }
 
@@ -868,10 +844,11 @@ function customer() {
     ${state.live?`<div class="toolbar">
       <strong>Subtitles (Mayura):</strong>
       <select id="liveSubLang" aria-label="Subtitle language">
-        ${[['en-IN','English'],['hi-IN','Hindi'],['ta-IN','Tamil'],['te-IN','Telugu'],['kn-IN','Kannada'],['ml-IN','Malayalam'],['mr-IN','Marathi'],['bn-IN','Bengali'],['gu-IN','Gujarati'],['pa-IN','Punjabi'],['od-IN','Odia']].map(([v,l])=>`<option value="${v}" ${subLang===v?'selected':''}>${l}</option>`).join('')}
+        ${languageOptions(subLang)}
       </select>
-      <button data-action="translate">Translate all turns</button>
+      <button data-action="translate">Translate both speakers</button>
       <button data-action="romanize">Transliterate (Roman)</button>
+      <small>Uses Sarvam credits.</small>
     </div>`:''}
     <button class="jumpResults" data-action="results"><span>${state.goal==='availability'?'Vendor replies':'Quote comparison'}</span> ↓</button>
     <div class="cards ${calls.length===1?'single':''}">${calls.map(c=>`<article class="panel">
@@ -895,16 +872,11 @@ function customer() {
     ${state.live?`<div class="toolbar">
       <strong>Deal Advisor (Token Factory):</strong>
       <select id="liveAdvisorModel" aria-label="Token Factory model">
-        ${[['gemma4','Gemma 4 31B'],['deepseekv4.1-flash-1017','DeepSeek V4.1 Flash'],['qwen38-27b','Qwen 3.8 27B'],['glm5.3-flash','GLM-5.3 Flash'],['sarvam-105b','Sarvam 105B']].map(([v,l])=>`<option value="${v}" ${advModel===v?'selected':''}>${l}</option>`).join('')}
+        ${advisorOptions(advModel)}
       </select>
       <button class="primary" data-action="advise">Get AI Deal Advice</button>
     </div>`:''}
-    ${state.advice?`<div class="advisorCard">
-      <h3>${escape(state.advice.winner||'Recommendation')} <span class="pill audit">${escape(state.advice.model)}</span></h3>
-      <p><strong>Verdict:</strong> <bdi data-user-text>${escape(state.advice.verdict)}</bdi></p>
-      <p><strong>Risk watch:</strong> <bdi data-user-text>${escape(state.advice.risk_note)}</bdi></p>
-      <p><strong>Next move:</strong> <bdi data-user-text>${escape(state.advice.next_move)}</bdi></p>
-    </div>`:''}
+    ${adviceCard(state.advice)}
     <p>${state.bookable?'A booking needs separate approval from the vendor.':'For comparison only. No order or booking has been placed.'}</p></section>`}`
 }
 

@@ -135,7 +135,6 @@ button:disabled{opacity:.55;cursor:progress}
 #mic:before{content:'◖ııı◗';letter-spacing:1px;margin-right:7px}
 .tag{display:inline-block;font-size:12px;font-weight:600;padding:5px 11px;background:var(--mint);color:var(--green,#076752);border-radius:20px}
 .board{display:flex;flex-direction:column}
-.board>p{max-width:430px;margin:10px 0 18px}
 .vendor{padding:17px 0;border-top:1px solid var(--line,#dde4df)}
 .vendor small,article h3{margin-right:auto}
 .vendor small{margin:0 0 0 auto}
@@ -220,7 +219,8 @@ summary{cursor:pointer;color:var(--green,#076752);margin-top:15px;font-size:14px
 #recipients .contact{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line,#dde4df);padding:14px 0;margin:0;cursor:pointer}
 .contact input[type=checkbox]{width:18px;height:18px;margin:0}
 .contact small{margin-inline-start:auto}
-#recipients legend{padding:0;font-weight:650;margin-bottom:4px}
+#recipients legend{padding:0;font-weight:650;margin-bottom:6px}
+#recipientCount{margin-inline-start:6px;vertical-align:middle}
 #recipients>label{font-size:14px;font-weight:400;color:var(--muted)}
 .numberActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .numberActions button{min-height:44px;flex:1 1 auto}
@@ -228,7 +228,14 @@ summary{cursor:pointer;color:var(--green,#076752);margin-top:15px;font-size:14px
 .historyConversation{margin:10px 0;max-height:380px;overflow:auto;overflow-wrap:anywhere}
 .historyConversation p{padding:10px 12px;margin:6px 0;background:var(--paper);border-radius:10px;color:var(--ink)}
 .historyConversation p:nth-of-type(even){background:var(--mint)}
-.historyConversation strong{display:block;font-size:13px}
+.historyConversation .subtitle{display:block;margin-top:5px}
+.historyActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block:10px}
+.historyActions select{width:auto;min-width:0;max-width:100%;margin:0;flex:1 1 155px}
+.historyActions button{min-height:44px;flex:1 1 170px}
+.historyActions small{flex-basis:100%}
+.historyAnalysis{padding-block:14px;border-top:1px solid var(--line)}
+.historyAnalysis .advisorCard strong{display:inline;font-size:inherit;margin:0}
+.historyCard .historyConversation strong{display:block;font-size:13px;margin:0 0 4px}
 #requestPreview{padding:12px 16px;margin-top:12px;border-radius:12px;background:var(--mint);overflow-wrap:anywhere}
 #requestPreview p{margin:4px 0;color:inherit;white-space:pre-line}
 #requestHelp,#privateTerms,#pickerStatus{display:block;margin-top:6px}
@@ -793,15 +800,17 @@ header nav{min-height:70px}
 .welcome em:after{pointer-events:none;content:"";position:absolute;bottom:-9px;right:2%;width:57%;height:8px;border-top:4px solid #efb84e;border-radius:50%;transform:rotate(-3deg)}
 .welcome p{font-size:16px;margin:11px 0 0}
 #contactMode{margin:0 0 16px}
-#recipients{min-width:0;margin:0 0 20px;padding:0;border:0}
+#recipients{min-width:0;margin:20px 0 0;padding:0;border:0}
 #recipients label{margin:0}
-#testingBanner,.testingSettings{margin-bottom:20px;background:var(--mint)}
-#testingBanner{border-radius:12px;padding:16px}
 #voiceAuto{font-size:14px;text-align:center;margin:0}
 #detectedGoal{display:inline-block;margin:0 8px;color:var(--green)}
 .appViewport .columns{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px;align-items:start}
 .panel{box-shadow:0 5px 16px #143c2f06,0 2px 4px #143c2f04;border-radius:20px}
-#brief{padding:25px 28px 28px}
+.requestPanel,.submitPanel{min-width:0;padding:25px 28px}
+@media(min-width:761px){
+  #brief .board{grid-column:2;grid-row:1 / span 2}
+  #brief .submitPanel{grid-column:1;grid-row:2}
+}
 .requestHead label{font:inherit;letter-spacing:inherit;margin:0}
 #count{font-size:13px;font-variant-numeric:tabular-nums}
 #brief textarea{margin:12px 0 0;background:#fbfdfb;border-color:#cbdad1}
@@ -826,8 +835,8 @@ header nav{min-height:70px}
 .goals label:hover{background:#f4faf7}
 .goals label:has(:checked){background:#e3f6ed;border-color:#008266;box-shadow:inset 0 0 0 .6px #008266;color:#00674e}
 .goals label:has(:focus-visible),:focus-visible{outline:3px solid #098968;outline-offset:3px}
-.voicePref select{font-size:14px;text-overflow:ellipsis}
-.voicePref label{font-size:14px;font-weight:600;margin:14px 0 3px;min-width:0}
+.board select{font-size:14px;min-width:0;max-width:100%;text-overflow:ellipsis}
+.voicePref label{font-size:16px;font-weight:600;margin:0 0 18px;min-width:0}
 .settingsHead{padding:26px 0 18px}
 .backLink{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:600;color:var(--green);margin-bottom:14px}
 .backLink:hover{text-decoration:underline}
@@ -857,26 +866,23 @@ header nav{min-height:70px}
 .voiceRowActions button{padding:6px 11px;font-size:12.5px}
 .voiceRowActions .dangerBtn{color:#9e382d;border-color:#ebd0cb}
 #voicesListStatus{margin-top:8px;overflow-wrap:anywhere}
-#hint{margin:4px 0 17px;font-size:13px}
-#sarvamOpts{padding:0;margin:0}
-#sarvamOpts{border-top:0}
+#hint{margin:0;font-size:13px}
+#sarvamOpts{padding:0;margin:0;border-bottom:0}
+#sarvamOpts label{margin-top:0}
 #sarvamOpts[open]{padding-bottom:14px}
-#brief summary{list-style:none;min-height:51px;font-size:14px;color:var(--ink)}
+#brief summary{list-style:none;min-height:51px;font-size:16px;color:var(--ink)}
 #brief summary::-webkit-details-marker{display:none}
 #brief summary svg{color:var(--green)}
 #brief summary small{margin:0}
 #brief summary:after{content:"";width:7px;height:7px;flex:none;transform:rotate(45deg);border:solid currentColor;border-width:0 1.7px 1.7px 0;margin-inline-start:auto;margin-inline-end:5px}
 #brief details[open] summary:after{transform:rotate(225deg)}
 #start{justify-content:center;min-height:52px;margin-top:20px;border-radius:12px;box-shadow:0 3px 5px #02634c14}
-.board{overflow:hidden;padding:0 26px 13px}
+.board{min-width:0;overflow:hidden;overflow-wrap:anywhere;padding:0 26px 13px}
 .market{margin:0 -26px 20px;background:#e1f4ea}
 .market svg{display:block;width:100%;max-height:210px}
-.board>p{margin:7px 0 15px}
 .vendor{padding:13px 0;font-size:15px}
 .vendor small{font-size:13px}
 .avatar{width:36px;height:36px;border-radius:50%}
-.board .row{flex-wrap:wrap}
-.deskTip:not(:empty){padding:12px;background:var(--paper);border-radius:10px}
 .scrollCue{font-size:12px;letter-spacing:.25px;text-transform:none}
 .deskActions,.receipt{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .deskActions [data-action=delete]{color:#9e382d}
@@ -901,7 +907,7 @@ header nav{min-height:70px}
   #room article .actions{margin-top:8px}
   .appViewport .columns{grid-template-columns:minmax(0,1fr) minmax(300px,.73fr);gap:16px}
   .goals label{flex-direction:column;gap:4px}
-  #brief{padding:20px}
+  .requestPanel,.submitPanel{padding:20px}
   .welcome{padding:24px 0 20px}
   .board{padding-inline:18px}
   .market{margin-inline:-18px}
@@ -940,7 +946,7 @@ header nav{min-height:70px}
   .welcome h1{font-size:clamp(29px,8.35vw,40px);letter-spacing:-1.4px}
   .welcome p{font-size:14px;margin-top:8px}
   .welcome{padding:21px 0 16px}
-  #brief{padding:17px 15px}
+  .requestPanel,.submitPanel{padding:17px 15px}
   #brief textarea{font-size:16px;margin-top:9px}
   .goals{margin-top:14px}
   .goals>div{gap:6px}

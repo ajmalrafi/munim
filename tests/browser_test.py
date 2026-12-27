@@ -86,6 +86,7 @@ def workspace(page):
     page.keyboard.press("Escape")
     expect(page.locator("#guideButton")).to_be_focused()
     expect(page.locator("#mode")).to_have_value("phone")
+    expect(page.locator("#status")).to_be_hidden()
     expect(page.locator("#recipientNumbers")).to_be_visible()
     expect(page.locator(".board .market")).to_be_visible()
     page.select_option("#mode", "practice")
@@ -206,7 +207,7 @@ def availability(owner):
 
 def document(owner):
     owner.select_option("#mode", "practice")
-    owner.click("#sarvamOpts summary")
+    expect(owner.locator(".board #chooseBill")).to_be_visible()
     owner.route("**/document?*", lambda route: route.fulfill(json={"extracted": {
         "vendor_name": "Sample Office Supplies", "item_summary": "Office chair, Desk lamp",
         "total_amount_inr": 2950, "taxes_or_fees_inr": 450,
@@ -226,15 +227,19 @@ def document(owner):
 
 
 def voice(owner):
-    owner.click("#settingsLink")
-    owner.click("#startAiTesting")
-    expect(owner.locator("#testingBanner")).to_be_visible()
+    owner.select_option("#mode", "practice")
     expect(owner.locator("#recipientNumbers")).to_be_hidden()
     record(owner, "#dictate")
     expect(owner.locator("#detectedGoal")).to_be_visible()
     expect(owner.locator("[name=goal][value=quote]")).to_be_checked()
     expect(owner.locator("#vendorRequest")).to_contain_text("Wholesale quotation for 50 chairs")
-    owner.click("#start")
+    # Exercise the simulated live room directly now that the testing UI is gone.
+    base = owner.url.split("#")[0]
+    response = owner.request.post(base + "start", headers={"X-Munim": "browser"},
+                                  data={"live": True, "phone": False, "brief": {
+                                      "request": owner.locator("#vendorRequest").inner_text(), "goal": "quote"}})
+    assert response.ok
+    owner.goto(base + "#" + response.json()["owner"])
     room = join(owner)
     record(room, "#mic")
     expect(room.locator(".chat")).to_contain_text("1000")
@@ -251,7 +256,7 @@ def voice_settings(page, base):
     page.goto(base)
     page.reload()
     page.fill("#request", "Draft before settings")
-    sel = page.locator("#voiceOutput")
+    sel = page.locator(".board #voiceOutput")
     expect(sel).to_be_visible()
     expect(sel).to_have_value("builtin:shubh")
     opts = sel.locator("option").evaluate_all("els => els.map(e => [e.value, e.textContent])")
