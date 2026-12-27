@@ -11,13 +11,17 @@ const duration=value=>{
   const sec=Math.round(value)
   return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')
 }
-const headings=['Recipient','Outcome','Duration','Opening','Last offer','Verified','Saved']
-function row(call) {
+const headings=['Recipient','Outcome','Duration','Opening','Last recorded','Verified','Saved']
+function row(call,index) {
   const values=[call.number,call.outcome,duration(call.duration),money(call.opening),money(call.quoted),money(call.verified),money(call.savings)]
   const info=[call.detail,call.availability,call.slot,...(call.fees||[]).map(f=>f.type+' '+money(f.amount))].filter(Boolean)
   return `<div class="historyCall" data-user-text>
     <div class="historyValues">${values.map((v,i)=>`<span data-field="${headings[i]}">${esc(v)}</span>`).join('')}</div>
     <div class="historyDetail">${esc(info.join(' · '))}</div>
+    ${call.attemptId && (call.interactionId || call.outcome==='Answered')?
+      call.turns ? `<details class="historyConversation" open><summary>Conversation · ${call.turns.length} turns</summary>
+        ${call.turns.map(t=>`<p><strong>${esc(t.speaker)}</strong> <bdi dir="auto">${esc(t.text)}</bdi></p>`).join('')}</details>`
+      : `<button type="button" data-conversation="${index}">View conversation and prices</button><small role="status"></small>` : ''}
     ${call.attempts.length?`<details class="attempts"><summary>Attempt details (${call.attempts.length})</summary>
       ${call.attempts.map(a=>`<p>${esc([stamp(a.started),a.ended&&'Ended '+stamp(a.ended),a.outcome,duration(a.duration),a.language,a.reason].filter(Boolean).join(' · '))}<br>Attempt ${esc(a.id)}</p>`).join('')}</details>`:''}
   </div>`
@@ -96,7 +100,30 @@ export function initHistory(api) {
   $('#refreshHistory').onclick=()=>load(offset)
   prev.onclick=()=>load(Math.max(0,offset-20))
   next.onclick=()=>load(page.next)
-  list.onclick=e=>{
+  list.onclick=async e=>{
+    const button=e.target.closest('[data-conversation]')
+    if (button) {
+      const item=page.items.find(r=>r.id===button.closest('.historyCard').dataset.id)
+      const index=Number(button.dataset.conversation)
+      const call=item?.calls[index]
+      if (!call) return
+      const request=seq
+      button.disabled=true
+      button.nextElementSibling.textContent='Loading conversation…'
+      try {
+        const {turns,prices}=await api('history/conversation',{id:item.id,index,offset})
+        if (request!==seq || !dialog.open) return
+        call.turns=turns
+        call.opening??=prices.opening
+        call.quoted??=prices.quoted
+        if (prices.opening || prices.quoted) call.detail='Recorded by agent · unverified'
+        draw()
+      } catch(err) {
+        button.disabled=false
+        button.nextElementSibling.textContent=err.message
+      }
+      return
+    }
     const item=page.items.find(r=>r.id===e.target.closest('[data-export]')?.dataset.export)
     if (!item) return
     const link=document.createElement('a')

@@ -226,7 +226,8 @@ function view({run,call}) {
     calls:(call?[call]:calls).map(c=>({
       id:c.id,name:c.name,token:call ? undefined : c.token,stage:c.stage,availability:c.availability,
       receipt:receipt(c,brief),progress:c.stage==='dialing'?c.progress:undefined,retries:c.retries,
-      opening:c.opening??c.liveQuote?.opening,total:c.total??c.liveQuote?.amount,awaitingTime:!!c.awaitingTime,sharePrice:!!c.sharePrice,slot:c.slot||c.liveQuote?.slot||'',
+      opening:c.opening??c.liveQuote?.opening??c.reported?.opening,total:c.total??c.liveQuote?.amount??c.reported?.quoted,
+      awaitingTime:!!c.awaitingTime,sharePrice:!!c.sharePrice,slot:c.slot||c.liveQuote?.slot||'',
       expires:c.expires,proof:c.proof,prism:c.prism,floorStopped:!!c.floorStopped,
       busy:!!c.controller,reason:eligibility(c,brief),
       turns:c.turns.map(({speaker,text,time,prism,translation,roman})=>({speaker,text,time,prism,translation,roman}))
@@ -391,10 +392,15 @@ async function route(req,res) {
   }
   if (req.method!=='POST' || req.headers['x-munim']!=='browser') throw Error('Invalid request.')
   const data=await bodyOf(req)
-  if (path==='/history') {
+  if (path==='/history' || path==='/history/conversation') {
     if (!privateDashboard && !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress))
       throw Error('Sign in to view campaign history.')
     const page=await history.list(data.offset)
+    if (path==='/history/conversation') {
+      const row=page.items.find(item=>item.id===data.id)
+      if (!row || !Number.isInteger(data.index) || !row.calls[data.index]) throw Error('Refresh campaign history and select a vendor.')
+      return send(await voice.historyConversation(row,data.index))
+    }
     const monitored=new Set([...sessions.values()].map(s=>s.run.historyId))
     for (const item of page.items) {
       if (item.status==='In progress' && !monitored.has(item.id)) item.status='Last known results'

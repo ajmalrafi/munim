@@ -62,6 +62,19 @@ test('exclude stale, private, mismatched and other-job offers',t=>{
   assert.deepEqual(e.compare(),{action:'ask_target',amount_inr:1500,revision:2})
 })
 
+test('hosted string revision advances only for canonical values on the registered call',t=>{
+  const [a]=fixture(t,0,{request:'Wholesale order',goal:'bargain'})
+  const body={...a.args,event:'opening',amount_inr:300000,slot_ist:'',firm:false,share_price:false}
+  for (const revision of ['00','',null,'0.0',' 0','1']) {
+    assert.equal(handleTool('record_quote',{...body,revision}).action,'stop')
+  }
+  assert.equal(handleTool('record_quote',{...body,revision:'0'}).action,'probe')
+  const allIn={...body,event:'all_in',amount_inr:315000}
+  assert.equal(handleTool('record_quote',{...allIn,revision:'0'}).action,'stop')
+  assert.equal(handleTool('record_quote',{...allIn,revision:'1'}).action,'compare')
+  assert.equal(handleTool('get_lowest_live_quote',{...a.args,revision:'2'}).action,'ask_best')
+})
+
 test('wrong interaction, stale tool output, late tool call, out of window and duplicate delivery',t=>{
   const [a]=fixture(t,0)
   const request={...a.args,event:'opening',amount_inr:1250,slot_ist:'',firm:false,share_price:false}

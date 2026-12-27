@@ -225,6 +225,10 @@ summary{cursor:pointer;color:var(--green,#076752);margin-top:15px;font-size:14px
 .numberActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .numberActions button{min-height:44px;flex:1 1 auto}
 #budgetWarning{display:block;color:#ad372c;margin-top:8px}
+.historyConversation{margin:10px 0;max-height:380px;overflow:auto;overflow-wrap:anywhere}
+.historyConversation p{padding:10px 12px;margin:6px 0;background:var(--paper);border-radius:10px;color:var(--ink)}
+.historyConversation p:nth-of-type(even){background:var(--mint)}
+.historyConversation strong{display:block;font-size:13px}
 #requestPreview{padding:12px 16px;margin-top:12px;border-radius:12px;background:var(--mint);overflow-wrap:anywhere}
 #requestPreview p{margin:4px 0;color:inherit;white-space:pre-line}
 #requestHelp,#privateTerms,#pickerStatus{display:block;margin-top:6px}

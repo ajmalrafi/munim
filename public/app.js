@@ -817,7 +817,7 @@ function booking() {
 }
 
 function evidence(c) {
-  return `<details id="d${c.id}"><summary>Conversation · ${c.turns.length} turns</summary>${transcript(c)}</details>`
+  return `<details id="d${c.id}" ${state.phone && state.calls.length===1?'open':''}><summary>Conversation · ${c.turns.length} turns</summary>${transcript(c)}</details>`
 }
 
 function receiptMeta(c) {
@@ -888,7 +888,7 @@ function customer() {
        ${eligible.length>1?`<span>${baseline>=best.total?priceChange(baseline-best.total)+' below':priceChange(best.total-baseline)+' above'} best opening</span>`:''}</div>`:
        '<p>No comparable quotes yet. Vendors must confirm the full price and requested terms.</p>'}
     ${[...eligible,...calls.filter(c=>c.reason)].map((c,i)=>`<div class="quote">
-      <strong>${c.reason?'':(i+1)+'. '}${escape(c.name)}</strong><b>${c.proof?price(c.total):'—'}</b>
+      <strong>${c.reason?'':(i+1)+'. '}${escape(c.name)}</strong><b>${state.phone && c.total && !c.receipt?.finalQuote?price(c.total)+' · unverified':c.proof!=null?price(c.total):'—'}</b>
       <small>${escape(c.reason||'Valid until '+at(c.expires)+' IST')}${c.receipt?.earliestSlot?' · '+escape(c.receipt.earliestSlot):''}</small>
       ${c.proof!=null && c.turns[c.proof]?`<button data-action="proof" data-id="${c.id}">Text proof</button>`:''}
       ${canBook && !c.reason?`<button class="primary" data-action="book" data-id="${c.id}" data-revision="${c.proof}">Confirm booking</button>`:''}</div>`).join('')}
@@ -951,7 +951,7 @@ async function refresh(snapshot) {
   signature=value
   state=next
   setStatus(state.phone?'Sarvam phone':state.live?'Sarvam live':'Rehearsal · No AI')
-  const open=[...document.querySelectorAll('details[open]')].map(d=>d.id)
+  const open=[...document.querySelectorAll('#room details[open][id]')].map(d=>d.id)
   const vendorCall=state.vendor!==undefined && state.calls[0]
   $('#historyButton').hidden=!!vendorCall
   $('#room').innerHTML=vendorCall?vendor(vendorCall):customer()

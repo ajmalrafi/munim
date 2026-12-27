@@ -21,7 +21,9 @@ export function report(run) {
       return {
         number:run.config.numbers[c.id],outcome,attempts:(c.attempts||[]).map(a=>({...a})),
         duration:attempt?.duration??null,attemptId:attempt?.id||c.attemptId||null,
-        opening:q?.opening??r.initialQuote,quoted:q?.amount??q?.opening??c.total??null,
+        interactionId:c.interaction||null,
+        opening:q?.opening??r.initialQuote??c.reported?.opening??null,
+        quoted:q?.amount??c.total??c.reported?.quoted??q?.opening??c.reported?.opening??null,
         verified:verified?r.finalQuote:null,savings:verified?r.savedRupees:null,
         slot:r.earliestSlot,fees:r.hiddenChargesCaught,availability:c.availability||null,
         detail:c.mismatch?'Transcript conflict':q?.phase==='over_limit'?'Above limit':

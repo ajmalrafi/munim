@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {setting,review} from './models.js'
-import {agentScope,endCall} from '../quotes/policy.js'
+import {agentScope,endCall,maxPrice} from '../quotes/policy.js'
 import {reconcile} from '../quotes/receipt.js'
 import {indianMobile} from '../../public/phone.js'
 
@@ -211,7 +211,29 @@ function recordAttempt(c,a) {
   return item
 }
 
-export async function applyAttempt(run,c,a,loadTranscript,analyze=review) {
+function conversation(messages,vendor) {
+  return messages.filter(t=>['assistant','user'].includes(t.role) && typeof t.content==='string')
+    .map(t=>({speaker:t.role==='user'?vendor:'Munim',text:t.content}))
+}
+
+// A trace records what the agent tried to submit, even if Munim returned
+// stop. Never replay it as a callback or use it to establish an agreement.
+export function tracePrices(trace,id) {
+  if (trace?.interaction_id!==id) return {}
+  const prices={}
+  for (const turn of trace.turns||[]) for (const event of turn.events||[]) {
+    if (event.event_type!=='ServerToolEvent.record_quote') continue
+    const args=event.input?.args
+    if (['void','opt_out'].includes(args?.event)) return {}
+    const amount=args?.amount_inr
+    if (!Number.isInteger(amount) || amount<1 || amount>maxPrice) continue
+    if (args.event==='opening') prices.opening??=amount
+    if (args.event==='all_in') prices.quoted=amount
+  }
+  return prices
+}
+
+export async function applyAttempt(run,c,a,loadTranscript,analyze=review,loadPrices) {
   if (c.stage!=='dialing'||c.processed===a.attempt_id || !a.attempt_id) return
   const retries=Number(a.retry_attempt||0)
   if (retries < (c.retries||0)) return
@@ -237,8 +259,7 @@ export async function applyAttempt(run,c,a,loadTranscript,analyze=review) {
     c.progress='Waiting for transcript'
     return
   }
-  c.turns=messages.filter(t=>['assistant','user'].includes(t.role) && typeof t.content==='string')
-    .map(t=>({speaker:t.role==='user'?c.name:'Munim',text:t.content}))
+  c.turns=conversation(messages,c.name)
   if (!c.liveQuote?.opening && c.turns.some(t=>t.speaker===c.name &&
     /^(?:(?:sorry|no|sir|ji|नहीं|जी)[ ,.!।]*)*(?:(?:this is (?:a |the )?|you (?:have )?(?:got|dialed|dialled) (?:the )?)?wrong number|galat (?:number|no\.)|गलत (?:नंबर|नम्बर)|रॉन्ग नंबर)(?:$|[ ,.!।])/i.test(t.text.trim()))) {
     item.outcome='Wrong number'
@@ -250,8 +271,12 @@ export async function applyAttempt(run,c,a,loadTranscript,analyze=review) {
   if (run.brief.goal!=='availability' && c.liveQuote?.phase!=='confirmed') {
     // A spoken readback cannot replace missing tool evidence. Avoid billing
     // the customer for an AI review which cannot make this quote eligible.
+    if (!c.liveQuote?.amount && !['void','opt_out'].includes(c.liveQuote?.phase) && loadPrices) {
+      try { c.reported=await loadPrices(c.interaction) } catch { /* Transcript remains available. */ }
+    }
     return endCall(c,c.liveQuote?.phase==='over_limit'?'Above your limit':
-      c.liveQuote?'No verified agreement':'No quote callback received. Check agent tools and tunnel.')
+      c.reported?.quoted || c.reported?.opening?'Recorded by agent · unverified':
+      c.liveQuote?'No verified agreement':'No quote recorded. Review the conversation.')
   }
   c.progress='Reviewing transcript'
   c.reviewStatus='Reviewing'
@@ -274,6 +299,41 @@ export async function applyAttempt(run,c,a,loadTranscript,analyze=review) {
 
 function analytics(config) {
   return 'analytics/v1/'+[config.org,config.workspace,config.app].join('/')+'/'
+}
+
+async function readPrices(get,id) {
+  return tracePrices(await get('traces/'+encodeURIComponent(id)),id)
+}
+
+// Only look up an attempt belonging to a stored campaign. Never take a
+// provider interaction ID or phone number from a dashboard request.
+export async function historyConversation(row,index) {
+  const call=row?.calls[index]
+  if (!call?.attemptId) throw Error('No recorded attempt for this vendor.')
+  const missing=[]
+  const config={...workspaceSettings(missing),app:setting('VOICE_AGENT')}
+  if (missing.length || !/^[\w-]+$/.test(config.app||'')) throw Error('Check the Voice Agents analytics configuration.')
+  const signal=AbortSignal.timeout(30000)
+  const get=async path=>(await request(config,analytics(config)+path,null,signal)).json()
+  let id=call.interactionId
+  if (!id) {
+    const when=call.attempts?.find(a=>a.id===call.attemptId)?.started
+    const started=when && Date.parse(/Z$|[+-]\d\d:?\d\d$/.test(when)?when:when+'Z')
+    const time=Number.isFinite(started)?started:row.created
+    const query=new URLSearchParams({start_datetime:new Date(time-60000).toISOString(),
+      end_datetime:new Date(Math.min(Date.now(),time+600000)).toISOString(),limit:'100'})
+    const page=await get('attempts?'+query)
+    id=page.items?.find(a=>a.attempt_id===call.attemptId)?.interaction_id
+  }
+  if (!id) throw Error('Conversation unavailable for this attempt.')
+  const transcript=await get('transcripts/'+encodeURIComponent(id))
+  if (transcript.interaction_id!==id || !transcript.messages?.length) throw Error('Transcript unavailable. Try again later.')
+  const turns=conversation(transcript.messages,'Vendor')
+  let prices={}
+  if (row.goal!=='availability' && call.quoted==null && !['Opted out','Withdrawn'].includes(call.detail)) {
+    try { prices=await readPrices(get,id) } catch { /* Show the conversation without prices. */ }
+  }
+  return {turns,prices}
 }
 
 export async function sync(run,config) {
@@ -311,7 +371,7 @@ export async function sync(run,config) {
         String(a.attempted_at||a.start_datetime).localeCompare(String(b.attempted_at||b.start_datetime)))
       for (const older of matches.slice(0,-1)) if (older.attempt_id) recordAttempt(c,older)
       const attempt=matches.at(-1)
-      if (attempt) await applyAttempt(run,c,attempt,id=>get('transcripts/'+encodeURIComponent(id)))
+      if (attempt) await applyAttempt(run,c,attempt,id=>get('transcripts/'+encodeURIComponent(id)),review,id=>readPrices(get,id))
       else if (!c.liveQuote && Date.now()-run.created>10*60000) endCall(c,'No result after 10 min · check call logs')
     }))
     if (updates.some(result=>result.status==='rejected')) {

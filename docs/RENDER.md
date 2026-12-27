@@ -93,6 +93,8 @@ Open **Campaigns** while signed in. An empty history is expected before the firs
 
 Reports contain recipient numbers, the request, price limits, offers, verification status and attempt metadata. Treat downloaded CSV files as private. History excludes recordings, transcripts and credentials. Earlier calls initiated outside Munim are not imported. Wrong numbers require an explicit provider indication or a recognized English, Hindi or Hinglish response. Generic failures stay separate from confirmed unreachable numbers.
 
+For an answered call, select **View conversation and prices** in the campaign. Munim fetches the conversation from Sarvam on demand while the transcript is available. Older reports with missing prices can display the agent's recorded opening and all-inclusive amount for this view. New runs save recovered figures in the report. These amounts are unverified and do not count toward savings. Review later turns for counteroffers or changes to the order.
+
 ## Operating limits
 
 [Render Free](https://render.com/docs/free) sleeps after 15 minutes of inactivity. Warm it with the health check and run setup checks before any future call. Saved reports survive restarts. Active monitoring and negotiation references live in memory. If a restart interrupts a run, its report shows the last saved results. Keep a single instance, avoid deployments during a negotiation and begin every call from Munim.

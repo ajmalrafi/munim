@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto'
 import {mkdtemp,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {applyAttempt,launch,sync} from '../src/sarvam/campaign.js'
+import {applyAttempt,launch,sync,tracePrices} from '../src/sarvam/campaign.js'
 import {report,trackHistory,historyStore} from '../src/history.js'
 import {campaignCard,campaignCsv} from '../public/history.js'
 
@@ -16,6 +16,34 @@ function fixture() {
 }
 const once={attempt_id:'a1',end_datetime:'2026-12-26T12:03:00Z',duration_in_seconds:62.5,interaction_id:'fixture'}
 const never=()=>{throw Error('Unexpected API request')}
+
+test('stopped callbacks retain agent-reported prices without verification or transcript storage',async t=>{
+  const run=fixture(), c=run.calls[0]
+  const event=(event,amount_inr)=>({event_type:'ServerToolEvent.record_quote',input:{args:{event,amount_inr}}})
+  const trace={interaction_id:'fixture',turns:[{events:[event('opening',300000),event('all_in',315000),event('confirmed',312000)]}]}
+  assert.deepEqual(tracePrices(trace,'unrelated'),{})
+  t.mock.method(globalThis,'fetch',async url=>{
+    const path=new URL(url).pathname
+    if (path.endsWith('/attempts')) return Response.json({items:[{...once,campaign_id:'test',cohort_id:'batch',
+      user_identifier:c.remoteId,connectivity_status:'connected'}]})
+    if (path.endsWith('/transcripts/fixture')) return Response.json({messages:[
+      {role:'user',content:'private words'},{role:'assistant',content:'Please confirm.'}]})
+    if (path.endsWith('/traces/fixture')) return Response.json(trace)
+    return never()
+  })
+  await sync(run,run.config)
+  assert.equal(c.stage,'closed')
+  assert.equal(c.turns.length,2)
+  const data=report(run), call=data.calls[0]
+  assert.deepEqual([call.opening,call.quoted,call.verified,call.savings],[300000,315000,null,null])
+  assert.doesNotMatch(JSON.stringify(data),/private words/)
+  assert.match(campaignCard(data),/View conversation and prices/)
+  call.turns=[{speaker:'Vendor',text:'<script>private words</script>'}]
+  assert.match(campaignCard(data),/&lt;script&gt;private words/)
+  assert.doesNotMatch(campaignCsv(data),/private words/)
+  trace.turns[0].events.push(event('void',0))
+  assert.deepEqual(tracePrices(trace,'fixture'),{})
+})
 
 test('direct batch isolates callbacks and results, including an uncertain submission without retries',async t=>{
   const run=fixture()

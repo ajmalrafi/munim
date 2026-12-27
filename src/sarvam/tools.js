@@ -65,6 +65,10 @@ function counter(run,call,now) {
 // A revision identifies a particular vendor reply. An identical delivery returns
 // the original decision. A counter lookup reserves at most one question per revision.
 export function handleTool(name,input,now=Date.now()) {
+  // Hosted agent variables can arrive as strings. Only canonical revisions
+  // are accepted. Keep all binding, ordering and duplicate checks below.
+  if (typeof input?.revision==='string' && /^[0-7]$/.test(input.revision))
+    input={...input,revision:Number(input.revision)}
   const entry=attempts.get(input?.dial_ref)
   const result=applyTool(entry,name,input,now)
   if (entry?.run.capture && entry.call.liveQuote) void entry.run.capture()

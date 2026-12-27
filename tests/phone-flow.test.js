@@ -47,7 +47,10 @@ test('speech to registered single call, counter and ceiling with no live service
         date:'',start:'',end:'',target:0,ceiling:0,clarification:'',timingEvidence:'',priceEvidence:''}
       return Response.json({choices:[{message:{content:JSON.stringify(fields)}}]})
     }
-    if (pathname.endsWith('/attempts')) return Response.json({items:[]})
+    if (pathname.endsWith('/attempts')) return Response.json({items:readHistory?
+      [{attempt_id:'example',interaction_id:'fixture/test'}]:[]})
+    if (pathname.endsWith('/transcripts/fixture%2Ftest')) return Response.json({interaction_id:'fixture/test',
+      messages:[{role:'system',content:'hidden'},{role:'user',content:'Offer'},{role:'assistant',content:'Thanks'}]})
     assert.equal(pathname,'/api/outbounds/v1/orgs/org/workspaces/ws/outbounds')
     dials++
     request=JSON.parse(opts.body)
@@ -55,6 +58,7 @@ test('speech to registered single call, counter and ceiling with no live service
     scope=variables.job_scope
     return Response.json({attempt_id:'example'})
   })
+  let readHistory=false
   const wav=Buffer.alloc(1200)
   wav.write('RIFF')
   const {text}=await post('/transcribe?lang=unknown',wav)
@@ -135,4 +139,9 @@ test('speech to registered single call, counter and ceiling with no live service
   assert.equal(row.calls[0].detail,'Above limit')
   assert.doesNotMatch(JSON.stringify(row),/dial_ref|owner|VOICE_TOOL_SECRET/)
   assert.match((await post('/state',{},owner)).error,/expired/)
+  assert.match((await post('/history/conversation',{id:'unknown',index:0})).error,/Refresh/)
+  readHistory=true
+  const conversation=await post('/history/conversation',{id:row.id,index:0,interactionId:'ignored'})
+  assert.deepEqual(conversation.turns,[{speaker:'Vendor',text:'Offer'},{speaker:'Munim',text:'Thanks'}])
+  assert.equal(dials,1)
 })
