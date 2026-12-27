@@ -144,6 +144,9 @@ test('speech to registered single call, counter and ceiling with no live service
     await new Promise(resolve=>setTimeout(resolve,10))
   }
   assert.equal(row.request,'100 samosas')
+  const detail=await post('/history/detail',{id:row.id,offset:20})
+  assert.deepEqual(detail,row)
+  assert.match((await post('/history/detail',{id:'unknown'})).error,/Refresh/)
   assert.equal(row.calls[0].number,'+919000000000')
   assert.equal(row.calls[0].quoted,2500)
   assert.equal(row.calls[0].verified,null)

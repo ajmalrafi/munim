@@ -19,9 +19,9 @@
 <header><nav>
   <a class="brand" href="/"><span class="logo"><i></i><i></i><i></i><i></i><i></i></span>Munim</a>
   <div class="navright">
-    <button id="historyButton" type="button" aria-label="Campaign history" aria-haspopup="dialog">
+    <a id="historyButton" href="/campaigns" target="_blank" rel="noopener" aria-label="Campaign history">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5M12 7v5l3 2"/></svg><span>Campaigns</span>
-    </button>
+    </a>
     <button id="guideButton" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 5 2.2c-1 1-2 1-2 3M12 17h.01"/></svg><span>How it works</span></button>
     <a id="settingsLink" href="#settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>Settings</span></a>
     <label class="languageChoice">
@@ -30,22 +30,6 @@
     </label>
     <button id="installApp" type="button" class="ghost installBtn" hidden>Install app</button><span id="status" role="status" hidden></span></div>
 </nav></header>
-<dialog id="campaignHistory" aria-labelledby="historyTitle">
-  <div class="historyHead row">
-    <h2 id="historyTitle">Campaign history</h2>
-    <button type="button" id="closeHistory" aria-label="Close campaign history">×</button>
-  </div>
-  <div class="historyTools">
-    <input id="historySearch" type="search" autocomplete="off" placeholder="Filter this page by request or number" aria-label="Filter this page by request or phone number">
-    <button type="button" id="refreshHistory">Refresh</button>
-  </div>
-  <p id="historyInfo" role="status"></p>
-  <div id="historyList"></div>
-  <div class="row historyPages">
-    <button id="historyPrev" type="button" disabled>Newer</button>
-    <button id="historyNext" type="button" disabled>Older</button>
-  </div>
-</dialog>
 <dialog id="guide" aria-labelledby="guideTitle">
   <form method="dialog"><button aria-label="Close">×</button></form>
   <h2 id="guideTitle">How it works</h2>
@@ -61,6 +45,25 @@
 <main>
   <p id="languageError" role="alert" hidden>Check your connection and try again.</p>
   <div id="error" role="alert" hidden></div>
+  <section id="campaignHistory" aria-labelledby="historyTitle" hidden>
+    <div class="historyHead">
+      <a href="/" class="backLink" id="historyBack">Back to workspace</a>
+      <div class="row">
+        <h1 id="historyTitle">Campaigns</h1>
+        <a class="button primary" href="/">New campaign</a>
+      </div>
+    </div>
+    <div class="historyTools">
+      <input id="historySearch" type="search" autocomplete="off" placeholder="Filter this page by request or number" aria-label="Filter this page by request or phone number">
+      <button type="button" id="refreshHistory">Refresh</button>
+    </div>
+    <p id="historyInfo" role="status"></p>
+    <div id="historyList"></div>
+    <div class="row historyPages" hidden>
+      <button id="historyPrev" type="button" disabled>Newer</button>
+      <button id="historyNext" type="button" disabled>Older</button>
+    </div>
+  </section>
   <section id="setup" hidden>
     <div class="appViewport">
     <div class="welcome">
@@ -180,55 +183,57 @@
             <path stroke="#24755e" stroke-width="2.5" stroke-linecap="round" d="M161 25q6 0 9 6 4-8 11-8M190 15q4 0 6 4 3-6 8-5"/>
           </svg>
         </div>
-        <div class="voicePref">
-          <label for="voiceOutput">Agent voice
-            <select id="voiceOutput">
-              <option value="builtin:shubh">Male · Shubh (Default)</option>
-              <option value="builtin:priya">Female · Priya</option>
-              <option value="__create__">+ Create a new Voice</option>
-            </select>
-          </label>
-        </div>
-        <details id="sarvamOpts" open>
-          <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 2.5 6 5.5 2-5.5 2.5L9 21l-2-6.5L2 12l5-2zM18 2v6m-3-3h6"/></svg><span>Sarvam AI power-ups</span></summary>
-          <div class="optBlock">
-            <label for="billFile">Anchor with past bill or quote <small class="inlineHint">(Document AI · Sarvam Vision + Clef)</small></label>
-            <div class="billPicker">
-              <button type="button" id="chooseBill">Select a file</button>
-              <span id="billName" dir="auto">No file selected</span>
+        <div class="panel boardControls">
+          <div class="voicePref">
+            <label for="voiceOutput">Agent voice
+              <select id="voiceOutput">
+                <option value="builtin:shubh">Male · Shubh (Default)</option>
+                <option value="builtin:priya">Female · Priya</option>
+                <option value="__create__">+ Create a new Voice</option>
+              </select>
+            </label>
+          </div>
+          <details id="sarvamOpts" open>
+            <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 2.5 6 5.5 2-5.5 2.5L9 21l-2-6.5L2 12l5-2zM18 2v6m-3-3h6"/></svg><span>Sarvam AI power-ups</span></summary>
+            <div class="optBlock">
+              <label for="billFile">Anchor with past bill or quote <small class="inlineHint">(Document AI · Sarvam Vision + Clef)</small></label>
+              <div class="billPicker">
+                <button type="button" id="chooseBill">Select a file</button>
+                <span id="billName" dir="auto">No file selected</span>
+              </div>
+              <input hidden type="file" id="billFile" accept=".pdf,image/png,image/jpeg,image/webp">
+              <small id="billStatus">Upload an invoice, rate card, or WhatsApp quote screenshot to extract line items &amp; price proof.</small>
+              <div id="billPreview" class="billPreview" hidden></div>
+              <button id="clearBill" type="button" hidden>Remove bill and benchmark</button>
             </div>
-            <input hidden type="file" id="billFile" accept=".pdf,image/png,image/jpeg,image/webp">
-            <small id="billStatus">Upload an invoice, rate card, or WhatsApp quote screenshot to extract line items &amp; price proof.</small>
-            <div id="billPreview" class="billPreview" hidden></div>
-            <button id="clearBill" type="button" hidden>Remove bill and benchmark</button>
-          </div>
-          <div class="optBlock">
-            <label for="advisorModel">Deal Advisor LLM <small class="inlineHint">(Token Factory)</small></label>
-            <select id="advisorModel">
-              <option value="gemma4">Gemma 4 31B · Token Factory</option>
-              <option value="deepseekv4.1-flash-1017">DeepSeek V4.1 Flash · Token Factory</option>
-              <option value="qwen38-27b">Qwen 3.8 27B · Token Factory</option>
-              <option value="glm5.3-flash">GLM-5.3 Flash · Token Factory</option>
-              <option value="sarvam-105b">Sarvam 105B · Sarvam</option>
-            </select>
-          </div>
-          <div class="optBlock">
-            <label for="subtitleLang">Live regional subtitles <small class="inlineHint">(Mayura / Sarvam-Translate)</small></label>
-            <select id="subtitleLang">
-              <option value="en-IN">English subtitles</option>
-              <option value="hi-IN">Hindi subtitles</option>
-              <option value="ta-IN">Tamil subtitles</option>
-              <option value="te-IN">Telugu subtitles</option>
-              <option value="kn-IN">Kannada subtitles</option>
-              <option value="ml-IN">Malayalam subtitles</option>
-              <option value="mr-IN">Marathi subtitles</option>
-              <option value="bn-IN">Bengali subtitles</option>
-              <option value="gu-IN">Gujarati subtitles</option>
-              <option value="pa-IN">Punjabi subtitles</option>
-              <option value="od-IN">Odia subtitles</option>
-            </select>
-          </div>
-        </details>
+            <div class="optBlock">
+              <label for="advisorModel">Deal Advisor LLM <small class="inlineHint">(Token Factory)</small></label>
+              <select id="advisorModel">
+                <option value="gemma4">Gemma 4 31B · Token Factory</option>
+                <option value="deepseekv4.1-flash-1017">DeepSeek V4.1 Flash · Token Factory</option>
+                <option value="qwen38-27b">Qwen 3.8 27B · Token Factory</option>
+                <option value="glm5.3-flash">GLM-5.3 Flash · Token Factory</option>
+                <option value="sarvam-105b">Sarvam 105B · Sarvam</option>
+              </select>
+            </div>
+            <div class="optBlock">
+              <label for="subtitleLang">Live regional subtitles <small class="inlineHint">(Mayura / Sarvam-Translate)</small></label>
+              <select id="subtitleLang">
+                <option value="en-IN">English subtitles</option>
+                <option value="hi-IN">Hindi subtitles</option>
+                <option value="ta-IN">Tamil subtitles</option>
+                <option value="te-IN">Telugu subtitles</option>
+                <option value="kn-IN">Kannada subtitles</option>
+                <option value="ml-IN">Malayalam subtitles</option>
+                <option value="mr-IN">Marathi subtitles</option>
+                <option value="bn-IN">Bengali subtitles</option>
+                <option value="gu-IN">Gujarati subtitles</option>
+                <option value="pa-IN">Punjabi subtitles</option>
+                <option value="od-IN">Odia subtitles</option>
+              </select>
+            </div>
+          </details>
+        </div>
       </section>
       <div class="panel submitPanel">
         <small id="hint"></small>

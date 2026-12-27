@@ -12,6 +12,9 @@ const duration=value=>{
   return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')
 }
 const headings=['Recipient','Outcome','Duration','Opening','Last recorded','Verified','Saved']
+export const translateLabel=`<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M2 5h13M8.5 2v3m4 0c-1 5-4.5 9-10 12M5 9c1.5 3 3.5 5 6 6M12 22l5-12 5 12m-8-4h6"/>
+</svg><span>Translate</span>`
 export const languageOptions=selected=>[['en','English'],['hi','Hindi'],['ta','Tamil'],['te','Telugu'],['kn','Kannada'],['ml','Malayalam'],['mr','Marathi'],['bn','Bengali'],['gu','Gujarati'],['pa','Punjabi'],['od','Odia'],['ur','Urdu'],['as','Assamese']]
   .map(([code,label])=>`<option value="${code}-IN" ${selected===code+'-IN'?'selected':''}>${label}</option>`).join('')
 export const advisorOptions=selected=>[['gemma4','Gemma 4 31B'],['deepseekv4.1-flash-1017','DeepSeek V4.1 Flash'],['qwen38-27b','Qwen 3.8 27B'],['glm5.3-flash','GLM-5.3 Flash'],['sarvam-105b','Sarvam 105B']]
@@ -35,7 +38,7 @@ function row(call,index) {
     ${call.attemptId && (call.interactionId || call.outcome==='Answered')?
       call.turns ? `<div class="historyActions">
         <select aria-label="Translation language">${languageOptions(call.language||'en-IN')}</select>
-        <button type="button" data-translate="${index}">Translate both speakers</button>
+        <button type="button" class="translateButton" data-translate="${index}">${translateLabel}</button>
         <small role="status">Uses Sarvam credits.</small></div>
         <details class="historyConversation" open><summary>Conversation · ${call.turns.length} turns</summary>
         ${call.turns.map(t=>`<p><strong>${esc(t.speaker)}</strong> <bdi dir="auto">${esc(t.text)}</bdi>
@@ -46,19 +49,35 @@ function row(call,index) {
   </div>`
 }
 
-export function campaignCard(item) {
+function campaignSummary(item) {
   const counts=new Map()
   for (const c of item.calls) counts.set(c.outcome,(counts.get(c.outcome)||0)+1)
   const quotes=item.calls.map(c=>c.verified).filter(v=>v!=null)
+  return `<div class="campaignSummary">
+    <span class="historyStamp">${esc(stamp(item.created))} · ${esc(item.mode)} · ${esc(item.status)}</span>
+    <strong data-user-text dir="auto">${esc(item.request||'Vendor enquiry')}</strong>
+    <div class="outcomes">${[...counts].map(([name,n])=>`<span>${n} ${esc(name)}</span>`).join('')}
+      ${quotes.length?`<b>Best verified ${money(Math.min(...quotes))}</b>`:''}</div>
+  </div>`
+}
+
+export function campaignLink(item,offset=0) {
+  return `<a class="historyCard campaignLink" href="/campaigns/${encodeURIComponent(item.id)}${offset?'?offset='+offset:''}">
+    ${campaignSummary(item)}<span class="openReport">View report →</span></a>`
+}
+
+export function campaignCard(item) {
   const summary=[item.goal,item.locality,item.date,item.start&&item.start+'–'+item.end+' IST',
     item.target?'Target '+money(item.target):'',item.ceiling?'Limit '+money(item.ceiling):'',item.persona].filter(Boolean)
-  return `<details class="historyCard" data-id="${esc(item.id)}">
-    <summary><span class="historyStamp">${esc(stamp(item.created))} · ${esc(item.mode)} · ${esc(item.status)}</span>
-      <strong data-user-text>${esc(item.request||'Vendor enquiry')}</strong>
-      <span class="outcomes">${[...counts].map(([name,n])=>`<span>${n} ${esc(name)}</span>`).join('')}
-      ${quotes.length?`<b>Best verified ${money(Math.min(...quotes))}</b>`:''}</span></summary>
+  const attempts=item.calls.reduce((sum,c)=>sum+c.attempts.length,0)
+  const durations=item.calls.flatMap(c=>c.attempts.length?c.attempts.map(a=>a.duration):[c.duration]).filter(Number.isFinite)
+  const stats=[['Vendors',item.calls.length],['Attempts',attempts],['Total duration',duration(durations.length?durations.reduce((a,b)=>a+b,0):null)],['Verified quotes',item.calls.filter(c=>c.verified!=null).length]]
+  return `<article class="historyCard" data-id="${esc(item.id)}">
+    ${campaignSummary(item)}
     <div class="historyBody">
       <p data-user-text>${esc(summary.join(' · '))}</p>
+      <dl class="campaignStats">${stats.map(([label,value])=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
+      <h2>Vendor results</h2>
       <div class="historyValues historyLabels">${headings.map(h=>'<span>'+h+'</span>').join('')}</div>
       ${item.calls.map(row).join('')}
       ${item.goal!=='availability' && item.calls.some(c=>c.verified||c.quoted||c.opening||c.outcome==='Answered')?`
@@ -73,7 +92,7 @@ export function campaignCard(item) {
         </section>`:''}
       <small data-user-text>${esc([item.campaign&&'Campaign '+item.campaign,item.cohort&&'Batch '+item.cohort,'Run '+item.id].filter(Boolean).join(' · '))}</small>
       <button type="button" data-export="${esc(item.id)}">Download CSV</button>
-    </div></details>`
+    </div></article>`
 }
 
 export function campaignCsv(item) {
@@ -93,42 +112,85 @@ export function campaignCsv(item) {
 }
 
 export function initHistory(api) {
-  const dialog=$('#campaignHistory'),list=$('#historyList'),info=$('#historyInfo'),search=$('#historySearch')
-  const prev=$('#historyPrev'),next=$('#historyNext')
-  let offset=0,page={items:[],next:null},seq=0
+  const list=$('#historyList'),info=$('#historyInfo'),search=$('#historySearch')
+  const prev=$('#historyPrev'),next=$('#historyNext'),refresh=$('#refreshHistory')
+  const id=location.pathname.split('/')[2]||''
+  const requested=Number(new URLSearchParams(location.search).get('offset'))
+  const offset=Number.isSafeInteger(requested)&&requested>0?requested:0
+  const listUrl=at=>'/campaigns'+(at?'?offset='+at:'')
+  let page={items:[],next:null},seq=0,timer
+  $('#campaignHistory').hidden=false
+  search.hidden=!!id
+  $('.historyPages').hidden=!!id
+  if (id) {
+    $('#historyBack').href=listUrl(offset)
+    $('#historyBack').textContent='All campaigns'
+    $('#historyTitle').textContent='Campaign details'
+  }
+  document.title=$('#historyTitle').textContent+' · Munim'
   function draw() {
-    const opened=new Set([...list.querySelectorAll('.historyCard[open]')].map(el=>el.dataset.id))
+    if (id) {
+      const item=page.items[0]
+      info.textContent=item.status==='In progress'?'Updating every 10 seconds.':'Durations are in minutes and seconds. Only verified prices count toward savings.'
+      list.innerHTML=campaignCard(item)
+      return
+    }
     const query=search.value.trim().toLowerCase()
     const items=page.items.filter(r=>[r.request,r.locality,r.campaign,r.cohort,...r.calls.flatMap(c=>[c.number,c.outcome])].join(' ').toLowerCase().includes(query))
-    info.textContent=items.length?'Latest attempt duration in min:sec. A dash means unavailable. Only verified prices count toward savings.':
-      page.items.length?'No matching results on this page.':'No campaigns yet. Phone calls and campaigns will appear here.'
-    list.innerHTML=items.map(campaignCard).join('')
-    for (const el of list.children) el.open=opened.has(el.dataset.id)||items.length===1
+    info.textContent=items.length?'Select a campaign to see vendor results, conversations and deal analysis.':
+      page.items.length || offset?'No matching results on this page.':'No campaigns yet. Phone calls and campaigns will appear here.'
+    list.innerHTML=items.map(item=>campaignLink(item,offset)).join('')
   }
-  async function load(at) {
+  function schedule() {
+    clearTimeout(timer)
+    if (page.items.some(item=>item.status==='In progress')) timer=setTimeout(()=>load(true),10000)
+  }
+  async function load(background=false) {
+    if (page.items[0]?.busy || background && document.hidden) return schedule()
     const request=++seq
-    info.textContent='Loading campaign history…'
-    prev.disabled=next.disabled=search.disabled=true
+    if (!background) info.textContent='Loading campaign history…'
+    refresh.disabled=true
     try {
-      const data=await api('history',{offset:at})
-      if (seq!==request||!dialog.open) return
-      page=data
-      offset=at
+      const data=await api(id?'history/detail':'history',id?{id}:{offset})
+      if (seq!==request) return
+      if (id && data.id!==id) throw Error('Campaign unavailable. Return to the campaign list.')
+      const previous=page.items[0]
+      if (id && previous) {
+        for (const [i,call] of data.calls.entries()) {
+          const old=previous.calls[i]
+          if (old?.turns && old.attemptId===call.attemptId) {
+            call.turns=old.turns
+            call.language=old.language
+            call.opening??=old.opening
+            call.quoted??=old.quoted
+            if (old.detail==='Recorded by agent · unverified' && !call.verified) call.detail=old.detail
+          }
+        }
+        if (JSON.stringify(data.calls)===JSON.stringify(previous.calls)) {
+          if (background && data.status===previous.status) return
+          data.advice=previous.advice
+        }
+      }
+      page=id?{items:[data],next:null}:data
       draw()
       prev.disabled=!offset
       next.disabled=page.next==null
-      search.disabled=false
     } catch(error) {
       if (request===seq) info.textContent=error.message||'Unable to load history. Try refreshing.'
+    } finally {
+      if (request===seq) {
+        refresh.disabled=false
+        schedule()
+      }
     }
   }
-  $('#historyButton').onclick=()=>{dialog.showModal();load(0)}
-  $('#closeHistory').onclick=()=>dialog.close()
-  dialog.onclose=()=>{seq++;page={items:[],next:null};list.replaceChildren();search.value='';offset=0}
   search.oninput=draw
-  $('#refreshHistory').onclick=()=>load(offset)
-  prev.onclick=()=>load(Math.max(0,offset-20))
-  next.onclick=()=>load(page.next)
+  refresh.onclick=()=>load()
+  prev.onclick=()=>location.assign(listUrl(Math.max(0,offset-20)))
+  next.onclick=()=>location.assign(listUrl(page.next))
+  window.addEventListener('pageshow',event=>{if (event.persisted) load()})
+  window.addEventListener('online',()=>load())
+  load()
   list.onclick=async e=>{
     const button=e.target.closest('[data-conversation],[data-translate],[data-analyse]')
     if (button) {
@@ -144,20 +206,21 @@ export function initHistory(api) {
         status.textContent='Already shown below. No extra credits used.'
         return
       }
-      const request=seq
+      const request=++seq
+      refresh.disabled=true
       item.busy=true
       button.disabled=true
-      status.textContent=analyse?'Analysing offers…':translate?'Translating both speakers…':'Loading conversation…'
+      status.textContent=analyse?'Analysing offers…':translate?'Translating…':'Loading conversation…'
       try {
         if (analyse) {
-          const advice=await api('history/advise',{id:item.id,offset,model:choice})
-          if (request!==seq || !dialog.open) return
+          const advice=await api('history/advise',{id:item.id,model:choice})
+          if (request!==seq) return
           item.advice=advice
           draw()
           return
         }
-        const {turns,prices}=await api(translate?'history/translate':'history/conversation',{id:item.id,index,offset,target:choice})
-        if (request!==seq || !dialog.open) return
+        const {turns,prices}=await api(translate?'history/translate':'history/conversation',{id:item.id,index,target:choice})
+        if (request!==seq) return
         call.turns=turns
         if (translate) call.language=choice
         call.opening??=prices.opening
@@ -169,6 +232,8 @@ export function initHistory(api) {
         status.textContent=err.message
       } finally {
         item.busy=false
+        refresh.disabled=false
+        schedule()
       }
       return
     }

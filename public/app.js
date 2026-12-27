@@ -2,7 +2,7 @@ import {initLanguage, originalText, t} from './i18n.js'
 import {capture} from './mic.js'
 import {mobileList,pickMobiles} from './phone.js'
 import {typedRequest,requestBrief,needsBudgetReview} from './request.js'
-import {initHistory,languageOptions,advisorOptions,adviceCard} from './history.js'
+import {initHistory,languageOptions,advisorOptions,adviceCard,translateLabel} from './history.js'
 
 const $ = s=>document.querySelector(s)
 const escape = value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
@@ -17,9 +17,9 @@ function roomToken() {
   const hash=location.hash.slice(1)
   return /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(hash) ? hash.toLowerCase() : ''
 }
-const token = roomToken()
+const campaignsPage=/^\/campaigns(?:\/|$)/i.test(location.pathname)
+const token = campaignsPage ? '' : roomToken()
 $('#historyButton').hidden=!!token
-initHistory(api)
 const VOICE_PREF_KEY = 'munim.selectedVoice'
 const DEFAULT_VOICE = 'builtin:shubh'
 const CREATE_VOICE_VALUE = '__create__'
@@ -840,13 +840,13 @@ function customer() {
     <div class="terms"><bdi data-user-text>${escape(state.scope)}</bdi> <strong>${[state.brief.target?'Target '+price(state.brief.target):'',state.brief.ceiling?'Private limit '+price(state.brief.ceiling):''].filter(Boolean).join(' · ')}</strong></div>
     ${state.anchor?`<div class="anchorBanner"><strong>Document AI bill anchor (Sarvam Vision):</strong> ${escape(state.anchor.vendor||'Past bill')} · ${price(state.anchor.total)} ${state.anchor.summary?'· '+escape(state.anchor.summary):''}${state.anchor.items?.length?' · '+state.anchor.items.length+' line item(s) extracted':''}</div>`:''}
     ${booking()}
-    ${state.phone?`<div class="panel phoneResults" role="status"><strong>${escape(state.notice||'Waiting for campaign status')}</strong><p>Results are saved in Campaigns. Leaving this view keeps monitoring active. Manage queued calls in Sarvam Voice Agents.</p><button data-action="history">View campaign history</button></div>`:''}
+    ${state.phone?`<div class="panel phoneResults" role="status"><strong>${escape(state.notice||'Waiting for campaign status')}</strong><p>Results are saved in Campaigns. Leaving this view keeps monitoring active. Manage queued calls in Sarvam Voice Agents.</p><a class="button" href="/campaigns/${encodeURIComponent(state.historyId||'')}" target="_blank" rel="noopener">View campaign report</a></div>`:''}
     ${state.live?`<div class="toolbar">
       <strong>Subtitles (Mayura):</strong>
       <select id="liveSubLang" aria-label="Subtitle language">
         ${languageOptions(subLang)}
       </select>
-      <button data-action="translate">Translate both speakers</button>
+      <button class="translateButton" data-action="translate">${translateLabel}</button>
       <button data-action="romanize">Transliterate (Roman)</button>
       <small>Uses Sarvam credits.</small>
     </div>`:''}
@@ -1168,7 +1168,6 @@ $('#room').onclick=event=>{
         return refresh(await api('translate',{target:$('#liveSubLang')?.value||'en-IN',roman:true}))
       case 'advise':
         return refresh(await api('advise',{model:$('#liveAdvisorModel')?.value||'gemma4'}))
-      case 'history': return $('#historyButton').click()
       case 'delete':
         if (!confirm(t(state.phone?'Leave this view? Calls and campaign history will continue.':'Clear these rooms permanently?'))) return
         clearAudioCache()
@@ -1199,10 +1198,17 @@ $('#room').onclick=event=>{
 }
 
 window.onhashchange=()=>{
+  if (campaignsPage) return
   if (roomToken()!==token) location.reload()
   else applyRoute()
 }
 async function init() {
+  if (campaignsPage) {
+    $('#settingsLink').href='/#settings'
+    $('#historyButton').removeAttribute('target')
+    $('#historyButton').setAttribute('aria-current','page')
+    return initHistory(api)
+  }
   if (!token) {
     const response=await fetch('/config')
     if (!response.ok) {
@@ -1258,6 +1264,7 @@ window.addEventListener('online', () => {
   renderStatus()
   const err = document.getElementById('error')
   if (err && err.textContent===t('You are offline. Reconnect to use live voice and vendor negotiation.')) err.hidden = true
+  if (campaignsPage) return
   if (!token && $('#setup').hidden && $('#settings').hidden) init().catch(e=>notice(e.message))
   if (token) (state ? refresh() : init()).catch(e=>notice(e.message))
 })
@@ -1265,7 +1272,7 @@ window.addEventListener('online', () => {
 function initChapters() {
   const journey = document.getElementById('sarvamJourney')
   const chapters = Array.from(document.querySelectorAll('.cinemaChapter'))
-  if (token || !journey || !chapters.length) return
+  if (campaignsPage || token || !journey || !chapters.length) return
 
   const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   if (!reduceMotion) document.documentElement.classList.add('has-cinema-js')

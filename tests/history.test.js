@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {applyAttempt,launch,sync,tracePrices,historyOffers} from '../src/sarvam/campaign.js'
 import {report,trackHistory,historyStore} from '../src/history.js'
-import {campaignCard,campaignCsv} from '../public/history.js'
+import {campaignCard,campaignCsv,campaignLink} from '../public/history.js'
 
 function fixture() {
   return {config:{campaign:'test',key:'never-include-this',numbers:['+919000000000']},cohort:'batch',
@@ -40,6 +40,10 @@ test('stopped callbacks retain agent-reported prices without verification or tra
   assert.match(campaignCard(data),/View conversation and prices/)
   call.turns=[{speaker:'Vendor',text:'<script>private words</script>'}]
   assert.match(campaignCard(data),/&lt;script&gt;private words/)
+  assert.match(campaignCard(data),/class="translateButton" data-translate="0"><svg[\s\S]*<span>Translate<\/span>/)
+  const link=campaignLink(data,20)
+  assert.ok(link.includes('href="/campaigns/'+data.id+'?offset=20"'))
+  assert.doesNotMatch(link,/private words|data-analyse|data-translate/)
   assert.doesNotMatch(campaignCsv(data),/private words/)
   trace.turns[0].events.push(event('void',0))
   assert.deepEqual(tracePrices(trace,'fixture'),{})
@@ -169,6 +173,9 @@ test('ordered snapshots survive reopening local storage, never mix separate runs
   assert.equal(items[1].calls[0].quoted,2200)
   assert.equal(items[1].calls[0].verified,null)
   assert.equal(items[1].calls[0].detail,'Above limit')
+  const saved=historyStore({dir})
+  assert.deepEqual(await saved.get(run.historyId),items[1])
+  assert.equal(await saved.get('invalid'),null)
 })
 
 test('Render storage uses server-side upserts, reports errors and retries',async t=>{
@@ -186,6 +193,10 @@ test('Render storage uses server-side upserts, reports errors and retries',async
       row=JSON.parse(options.body)
       return new Response(null,{status:204})
     }
+    if (url.searchParams.has('id')) {
+      assert.equal(url.searchParams.get('id'),'eq.'+run.historyId)
+      assert.equal(url.searchParams.get('limit'),'1')
+    }
     return Response.json([row])
   })
   trackHistory(run,store)
@@ -193,4 +204,5 @@ test('Render storage uses server-side upserts, reports errors and retries',async
   assert.equal(await run.capture(),true)
   assert.equal(run.historyError,false)
   assert.equal((await store.list()).items[0].id,run.historyId)
+  assert.equal((await store.get(run.historyId)).id,run.historyId)
 })

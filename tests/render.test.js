@@ -40,6 +40,15 @@ test('one Render process protects the dashboard, handles tools and blocks outbou
   })
   assert.equal((await post('/transcribe',{},'')).status,401)
   assert.equal((await post('/history',{},'')).status,401)
+  assert.equal((await post('/history/detail',{},'')).status,401)
+  for (const path of ['/campaigns','/campaigns/'+randomUUID()]) {
+    assert.equal((await realFetch(local+path)).status,401)
+    const page=await realFetch(local+path,{headers:{authorization:auth}})
+    assert.equal(page.status,200)
+    assert.match(page.headers.get('content-type'),/text\/html/)
+    assert.equal(page.headers.get('cache-control'),'no-store')
+    assert.match(await page.text(),/<section id="campaignHistory"/)
+  }
   assert.match((await (await post('/history')).json()).error,/SUPABASE_URL/)
   assert.equal((await post('/start',{},'Bearer '+secret)).status,401)
   assert.equal((await post('/voice/record_quote')).status,401)

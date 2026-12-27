@@ -65,6 +65,20 @@ export function historyStore({url,key,render,dir='.munim-history'}) {
       await writeFile(temp,JSON.stringify(value),{mode:0o600})
       await rename(temp,target)
     },
+    async get(id) {
+      requireStorage()
+      if (typeof id!=='string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) return null
+      let item
+      if (remote) {
+        const result=await request('?select=report&id=eq.'+id+'&limit=1')
+        item=(await result.json())[0]?.report
+      } else {
+        await mkdir(dir,{recursive:true,mode:0o700})
+        const file=(await readdir(dir)).find(f=>f.endsWith('-'+id+'.json'))
+        if (file) item=JSON.parse(await readFile(join(dir,file),'utf8'))
+      }
+      return item?.id===id ? item : null
+    },
     async list(offset=0) {
       requireStorage()
       if (!Number.isSafeInteger(offset)||offset<0) throw Error('Invalid history offset.')

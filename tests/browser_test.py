@@ -109,8 +109,15 @@ def workspace(page):
     expect(page.locator("#start")).to_be_enabled()
     expect(page.locator("#request")).to_have_value("Chairs")
     page.check("[name=goal][value=bargain]")
-    for width in [320, 375, 768, 1024, 1440, 375]:
+    for width in [320, 375, 760, 761, 768, 1024, 1440, 375]:
         page.set_viewport_size({"width": width, "height": 810})
+        graphic = page.locator(".market").bounding_box()
+        request = page.locator(".requestPanel").bounding_box()
+        if width <= 760:
+            assert graphic["y"] + graphic["height"] <= request["y"]
+            assert page.locator("#voiceOutput").bounding_box()["y"] >= request["y"] + request["height"]
+        else:
+            assert graphic["x"] >= request["x"] + request["width"]
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
         assert page.eval_on_selector("#start", "e => e.getBoundingClientRect().height >= 44")
     print("PASS mobile form, guide, keyboard, validation, contact modes and conditional fields")

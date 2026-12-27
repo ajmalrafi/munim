@@ -216,6 +216,7 @@ function view({run,call}) {
   const {live,brief,booking,calls}=run
   return {live,phone:run.phone,notice:run.historyError?'History update failed. Retrying…':run.notice,brief:call ? undefined : brief,scope:scope(brief),goal:brief.goal,bookable:!run.phone && (!brief.request || !!brief.start && brief.goal!=='availability'),vendor:call?.id,
     booking:!call || booking?.id===call.id ? booking : undefined,
+    historyId:run.phone && !call ? run.historyId : undefined,
     advisorModel:run.advisorModel,
     voiceId:run.voiceId,
     voiceSpeaker:run.voiceSpeaker||'shubh',
@@ -376,6 +377,8 @@ async function route(req,res) {
     return send(hooks.handleTool(path.slice(7),event))
   }
   if (!dashboardAccess(req,res)) return
+  if (req.method==='GET' && /^\/campaigns(?:\/[a-f0-9-]{36})?\/?$/i.test(path))
+    return send(files.get('/index.html'),staticMime('/index.html'))
   if (files.has(path)) return send(files.get(path),staticMime(path),path==='/sw.js'?{'Cache-Control':'no-cache'}:{})
   if (path==='/config') {
     const {missing,config}=phoneSetup()
@@ -392,13 +395,20 @@ async function route(req,res) {
   }
   if (req.method!=='POST' || req.headers['x-munim']!=='browser') throw Error('Invalid request.')
   const data=await bodyOf(req)
-  if (['/history','/history/conversation','/history/translate','/history/advise'].includes(path)) {
+  if (['/history','/history/detail','/history/conversation','/history/translate','/history/advise'].includes(path)) {
     if (!privateDashboard && !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress))
       throw Error('Sign in to view campaign history.')
-    const page=await history.list(data.offset)
+    const monitored=new Set([...sessions.values()].map(s=>s.run.historyId))
+    function markStatus(item) {
+      if (item.status==='In progress' && !monitored.has(item.id)) item.status='Last known results'
+    }
     if (path!=='/history') {
-      const row=page.items.find(item=>item.id===data.id)
+      const row=await history.get(data.id)
       if (!row) throw Error('Refresh campaign history and select a campaign.')
+      if (path==='/history/detail') {
+        markStatus(row)
+        return send(row)
+      }
       if (path==='/history/advise') {
         if (row.goal==='availability') throw Error('Select a campaign with prices.')
         const offers=await voice.historyOffers(row)
@@ -411,10 +421,8 @@ async function route(req,res) {
       }
       return send(conversation)
     }
-    const monitored=new Set([...sessions.values()].map(s=>s.run.historyId))
-    for (const item of page.items) {
-      if (item.status==='In progress' && !monitored.has(item.id)) item.status='Last known results'
-    }
+    const page=await history.list(data.offset)
+    page.items.forEach(markStatus)
     return send(page)
   }
   if (path==='/phone/check' || path==='/start' && data.phone===true) {
