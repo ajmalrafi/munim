@@ -665,5 +665,13 @@
   "Describe what you need, then choose a goal.": "ആവശ്യം പറഞ്ഞ് ലക്ഷ്യം തിരഞ്ഞെടുക്കുക.",
   "Add a date and both times to enable booking.": "ബുക്കിങ്ങിന് തീയതിയും രണ്ട് സമയങ്ങളും നൽകുക.",
   "Location and timing": "സ്ഥലവും സമയവും",
-  "Practice with manual replies. No calls are placed.": "സ്വയം മറുപടി നൽകി പരിശീലിക്കുക. വിളികൾ പോകില്ല."
+  "Practice with manual replies. No calls are placed.": "സ്വയം മറുപടി നൽകി പരിശീലിക്കുക. വിളികൾ പോകില്ല.",
+  "Call vendors": "വിൽപ്പനക്കാരെ വിളിക്കുക",
+  "Practice negotiation": "വിലപേശൽ പരിശീലനം",
+  "AI testing": "എഐ പരിശോധന",
+  "Set up AI testing": "എഐ പരിശോധന സജ്ജമാക്കുക",
+  "Exit AI testing": "പരിശോധനയിൽ നിന്ന് പുറത്തുകടക്കുക",
+  "Detected from voice": "ശബ്ദത്തിൽ നിന്ന് തിരിച്ചറിഞ്ഞു",
+  "Recipient mobile": "മൊബൈൽ നമ്പർ",
+  "Recipient mobiles": "മൊബൈൽ നമ്പറുകൾ"
 }

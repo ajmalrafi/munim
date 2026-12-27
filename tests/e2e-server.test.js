@@ -87,6 +87,23 @@ test('E2E HTTP flow: /health, /config, /start, /join, /reply, /book, /decision, 
   })
 })
 
+test('Workspace defaults to calls, isolates AI testing and keeps the Sarvam showcase in English', async () => {
+  await withServer(async base => {
+    const html=await (await fetch(base+'/')).text()
+    const workspace=html.split('<section id="settings"')[0]
+    const mode=workspace.match(/<select id="mode">([\s\S]*?)<\/select>/)[1]
+    assert.deepEqual([...mode.matchAll(/value="([^"]+)"/g)].map(match=>match[1]),['phone','practice'])
+    assert.match(mode, /value="phone" selected>Call vendors/)
+    assert.doesNotMatch(workspace, /id="startAiTesting"|id="voiceLang"/)
+    assert.match(html, /<section id="settings"[\s\S]*id="startAiTesting"/)
+    assert.match(workspace, /id="voiceAuto">Auto-detect/)
+    assert.match(workspace, /<section id="sarvamJourney" dir="ltr" lang="en" translate="no"/)
+    assert.match(workspace, /<\/form>\s*<section class="panel board">\s*<div class="market"/)
+    const styles=await (await fetch(base+'/style.css')).text()
+    assert.doesNotMatch(styles, /\.market\s*\{[^}]*display:\s*none/)
+  })
+})
+
 test('PWA assets: manifest, service worker, and icons are served with valid headers', async () => {
   await withServer(async (base) => {
     const htmlRes = await fetch(base + '/')

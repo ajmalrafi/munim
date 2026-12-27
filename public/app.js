@@ -306,7 +306,6 @@ async function setup(config) {
   $('#setup').hidden=false
   $('.voiceStage').hidden=false
   $('#dictate').disabled=!config.configured
-  $('#voiceLang').hidden=!config.configured
   if (!config.configured) $('#voiceHint').textContent='Set SARVAM_API_KEY and restart to enable voice input. You can still type below.'
   $('#sarvamOpts').hidden=!config.configured
   $('#settingsSetupHint').hidden=config.configured
@@ -324,7 +323,6 @@ async function setup(config) {
   const f=$('#brief').elements
   if (!config.configured) {
     $('#voiceSetupHint').hidden=false
-    $('#voiceLang').disabled=true
     $('#billFile').disabled=true
     $('#chooseBill').disabled=true
     $('#cloneRecordBtn').disabled=true
@@ -420,13 +418,19 @@ async function setup(config) {
     $('#requestError').hidden=true
   }
   f.request.oninput=()=>{
+    $('#detectedGoal').hidden=true
     clearRequestError()
     pendingNote=false
     if (billAnchor) resetBill()
   }
+  const mode=$('#mode'), dial=$('#start'), agree=$('#consent')
+  mode.value='phone'
+  let aiTesting=false
+  const inPhoneMode=()=>!aiTesting && mode.value==='phone'
   function updateGoal() {
+    $('#detectedGoal').hidden=true
     const stock=f.goal.value==='availability'
-    $('#bookingHint').hidden=stock || $('#mode').value==='phone'
+    $('#bookingHint').hidden=stock || inPhoneMode()
     $('#extras > small:last-child').hidden=stock
     $('#extras summary span').textContent=stock?'Location and timing':'Location, timing & budget'
     if (stock && billAnchor) resetBill()
@@ -449,9 +453,14 @@ async function setup(config) {
   const rooms=()=>{$('#preview').innerHTML=names.map((name,i)=>`<div class="vendor row">${avatar(i)}<strong>${name}</strong><small>Room 0${i+1}</small></div>`).join('')}
   const {missing,contacts,cooldown,single,dialingAllowed=true,historyReady=true}=config.phone
   if (single) $('#checkCampaign').textContent='Check single-call setup'
-  const mode=$('#mode'), dial=$('#start'), agree=$('#consent')
+  const numbers=$('#recipients')
+  numbers.innerHTML=`<label for="recipientNumbers">${single?'Recipient mobile':'Recipient mobiles'}</label>
+    <input type="tel" id="recipientNumbers" dir="ltr" inputmode="${single?'tel':'text'}" autocomplete="off"
+      maxlength="${single?22:120}" placeholder="+91 98765 43210" aria-describedby="recipientError">
+    <small id="recipientError" role="status"></small>`+contacts.map((c,i)=>`<label class="contact">
+    <input type="${single?'radio':'checkbox'}" name="tester" id="tester${i}"><strong><bdi data-user-text>${escape(c.label)}</bdi></strong><small>Contact ${i+1}</small></label>`).join('')
   const desk=$('#preview').closest('section')
-  const label=desk.querySelector('h2'), tag=desk.querySelector('.tag'), help=desk.querySelector('p')
+  const tag=desk.querySelector('.tag'), help=desk.querySelector('p')
   const intro=originalText(help)
   const tip=$('#preview').nextElementSibling
   function recipients() {
@@ -483,7 +492,8 @@ async function setup(config) {
     }
     dial.disabled=!!error || !verified || !n || !agree.checked || remaining()>0
     dial.textContent=remaining()>0?'Cooldown · refresh in '+remaining()+' min':
-      !n||error?'Choose a recipient':n===1?'Place 1 call':'Place '+n+' calls'
+      !n||error?'Enter a valid recipient':!verified?'Check setup above to continue':
+      !agree.checked?'Confirm permission above':n===1?'Place 1 call':'Place '+n+' calls'
   }
   $('#checkCampaign').onclick=()=>task(async()=>{
     verified=false
@@ -491,7 +501,7 @@ async function setup(config) {
     $('#phoneInfo').textContent=single?'Checking callbacks…':'Checking Sarvam campaign…'
     try {
       await api('phone/check')
-      if (mode.value!=='phone') return
+      if (!inPhoneMode()) return
       verified=true
       markSetupModel('voice-agents')
       $('#phoneInfo').textContent=single
@@ -502,48 +512,47 @@ async function setup(config) {
       $('#phoneInfo').textContent=err.message
     }
   },$('#checkCampaign'))
-  $('#preview').oninput=e=>{
+  numbers.oninput=e=>{
     const input=$('#recipientNumbers')
     if (single && input) {
       if (e.target===input) {
-        for (const radio of $('#preview').querySelectorAll('input[type=radio]')) radio.checked=false
+        for (const radio of numbers.querySelectorAll('input[type=radio]')) radio.checked=false
       } else input.value=''
     }
-    agree.checked=false
-    updateDial()
   }
   agree.onchange=updateDial
   $('#brief').oninput=e=>{
-    if (mode.value==='phone' && e.target!==agree) {
+    if (inPhoneMode() && e.target!==agree) {
       agree.checked=false
       updateDial()
     }
   }
-  if (!config.configured) {
-    $('#mode option[value=live]').disabled=true
-    $('#mode').value='practice'
+  $('#startAiTesting').disabled=!appConfigured
+  $('#startAiTesting').onclick=()=>{
+    aiTesting=true
+    mode.onchange()
+    location.hash=''
   }
-  $('#mode').onchange=()=>{
-    const phone=mode.value==='phone'
+  $('#exitTesting').onclick=()=>{
+    aiTesting=false
+    mode.onchange()
+    mode.focus()
+  }
+  mode.onchange=()=>{
+    const phone=inPhoneMode()
+    $('#contactMode').hidden=aiTesting
+    $('#testingBanner').hidden=!aiTesting
+    numbers.hidden=numbers.disabled=!phone
     verified=false
     agree.checked=false
     $('#phoneSetup').hidden=!phone
-    setStatus(phone?'Voice Agents setup':mode.value==='live'?'Sarvam configured':'Rehearsal',!phone||!missing.length)
+    setStatus(phone?'Voice Agents setup':aiTesting?'AI testing':'Practice negotiation',!phone||!missing.length)
     $('#bookingHint').hidden=phone || f.goal.value==='availability'
-    $('.welcome p').hidden=phone
-    desk.classList.toggle('phone',phone)
-    if (phone) $('#phoneSetup').before(desk)
-    else $('.columns').append(desk)
-    label.textContent=phone?'Who should Munim call?':'Vendor desk'
     help.textContent=phone?(single?'Enter an Indian mobile number'+(contacts.length?' or choose a saved contact.':'.'):'Enter up to five Indian mobile numbers separated by commas.'):intro
     tip.innerHTML=phone?'<h3>Before calling</h3><p>Check that your campaign is active, retries are off and every recipient has agreed to the call.</p>':''
     if (phone) {
-      if (single) tip.textContent='One immediate call. Verify the agent version and both callback URLs before approving.'
-      $('#preview').innerHTML=`<label for="recipientNumbers">${single?'Recipient mobile':'Recipient mobiles'}</label>
-        <input type="tel" id="recipientNumbers" dir="ltr" inputmode="${single?'tel':'text'}" autocomplete="off"
-          maxlength="${single?22:120}" placeholder="+91 98765 43210" aria-describedby="recipientError">
-        <small id="recipientError" role="status"></small>`+contacts.map((c,i)=>`<label class="contact">
-        <input type="${single?'radio':'checkbox'}" name="tester" id="tester${i}"><strong><bdi data-user-text>${escape(c.label)}</bdi></strong><small>Contact ${i+1}</small></label>`).join('')
+      if (single) tip.textContent='One number per call. Add your request, then check setup and confirm permission.'
+      $('#preview').replaceChildren()
       $('#hint').textContent=historyReady?'Calls use Sarvam credits. Campaign history saves recipient numbers, outcomes and prices.':'Set SUPABASE_URL and SUPABASE_SECRET_KEY on the server to save campaign history.'
       $('#phoneInfo').textContent=missing.length?'Set in .env and restart: '+missing.join(', '):single?'Ready for a callback check.':'Ready for a read-only campaign check.'
       $('#checkCampaign').disabled=!!missing.length
@@ -554,11 +563,10 @@ async function setup(config) {
     tag.textContent='3 in parallel'
     dial.disabled=false
     dial.textContent='Create 3 vendor rooms →'
-    const live=$('#mode').value==='live'
-    $('#hint').textContent=live ? 'Voice and text go to Sarvam (Dictate, Saaras, 105B, Prism, Mayura, Bulbul).' :
+    $('#hint').textContent=aiTesting ? 'Voice and text use Sarvam credits. No phone calls.' :
       'Practice with manual replies. No calls are placed.'
   }
-  $('#mode').onchange()
+  mode.onchange()
   $('#brief').onsubmit=async e=>{
     e.preventDefault()
     if (recording||working||micBusy) return
@@ -573,7 +581,7 @@ async function setup(config) {
     brief.target=Number(brief.target||0)
     brief.ceiling=Number(brief.ceiling||0)
     await task(async()=>{
-      const phone=mode.value==='phone'
+      const phone=inPhoneMode()
       const {selected:chosen,error}=phone?recipients():{selected:[]}
       if (error) throw Error(error)
       if (phone && !historyReady) throw Error('Set up campaign history before calling.')
@@ -589,7 +597,7 @@ async function setup(config) {
       const voice=voicePayload()
       const {owner}=await api('start',{
         brief,
-        live:phone||mode.value==='live',
+        live:phone||aiTesting,
         phone,
         approved:phone,
         contacts:chosen.map(c=>c.id||{number:c.number}),
@@ -602,7 +610,7 @@ async function setup(config) {
       })
       location.hash=owner
     },$('#start'))
-    if (mode.value==='phone') updateDial()
+    if (inPhoneMode()) updateDial()
   }
 }
 
@@ -630,8 +638,7 @@ async function parseBillFile(file) {
     $('#chooseBill').disabled=true
   const originalRequest=$('#request').value
   try {
-    const lang=$('#voiceLang')?.value==='en-IN'?'en-IN':'indic'
-    const res=await api('document?name='+encodeURIComponent(file.name)+'&lang='+encodeURIComponent(lang), file)
+    const res=await api('document?name='+encodeURIComponent(file.name)+'&lang=indic', file)
     const ex=res.extracted || {}
     if (!Number.isFinite(Number(ex.total_amount_inr)) || Number(ex.total_amount_inr)<=0)
       throw Error('No usable invoice total. Try another file.')
@@ -950,6 +957,7 @@ function voiceStatus(message) {
 }
 
 function invalidateNote(message) {
+  $('#detectedGoal').hidden=true
   pendingNote=true
   voiceStatus(message)
   $('#consent').checked=false
@@ -972,12 +980,15 @@ async function interpretNote() {
     }
     markSetupModel('sarvam-105b')
     if (!fields.request?.trim()) throw Error('Please include the product or service you need.')
+    const goal=Array.from(f.goal).find(radio=>radio.value===fields.goal)
+    if (!goal) throw Error('Choose a goal for your request.')
     if (billAnchor) resetBill()
-    for (const key of ['request','goal','persona','locality','date','start','end','target','ceiling']) {
+    for (const key of ['request','persona','locality','date','start','end','target','ceiling']) {
       f[key].value=fields[key]||''
     }
-    if (!f.goal.value) throw Error('Choose a goal for your request.')
-    $('[name=goal]:checked').dispatchEvent(new Event('change'))
+    goal.checked=true
+    goal.dispatchEvent(new Event('change'))
+    $('#detectedGoal').hidden=false
     $('#extras').open=!!(fields.date||fields.locality||fields.target||fields.ceiling||fields.start||fields.end)
     pendingNote=false
     form.dispatchEvent(new Event('input',{bubbles:true}))
@@ -1000,8 +1011,7 @@ async function recognizeNote() {
   $('#spoken').hidden=true
   invalidateNote('Listening back with Sarvam Dictate & Saaras…')
   try {
-    const lang=$('#voiceLang')?.value || 'unknown'
-    const {text, language, engine}=await api('transcribe?lang='+encodeURIComponent(lang),pendingAudio)
+    const {text, language, engine}=await api('transcribe?lang=unknown',pendingAudio)
     lastDetectedLang=language||''
     markSetupModel(engine||'dictate')
     $('#summary').value=text

@@ -50,8 +50,10 @@
   <form method="dialog"><button aria-label="Close">×</button></form>
   <h2 id="guideTitle">How it works</h2>
   <ol>
-    <li><strong>Your request</strong><p>Describe what you need, then choose a goal.</p></li>
-    <li><strong>Create 3 vendor rooms</strong><p>Open one link per vendor in separate tabs on this device. Each vendor joins and negotiates independently.</p></li>
+    <li><strong>Your request</strong><p>Speak to detect the goal automatically, or type your request and choose a goal.</p></li>
+    <li><strong>Call vendors</strong><p>Enter a number, check setup and confirm permission before dialing.</p></li>
+    <li><strong>Practice negotiation</strong><p>Practice with manual replies. No calls are placed.</p></li>
+    <li><strong>AI testing</strong><p>Open Settings to test voice and text in vendor rooms using Sarvam credits.</p></li>
     <li><strong>Quote comparison</strong><p>Add a date and both times to enable booking.</p><p>A booking needs separate approval from the vendor.</p></li>
   </ol>
   <p id="voiceSetupHint" hidden>Manual replies only. Add SARVAM_API_KEY to .env and restart to enable voice.</p>
@@ -64,10 +66,22 @@
     <div class="appViewport">
     <div class="welcome">
       <h1><span>Ask once.</span> <em>Compare offers.</em></h1>
-      <p>Negotiate prices, collect quotes or check availability with three vendors at once.</p>
+      <p>Negotiate prices, collect quotes or check availability with vendors.</p>
     </div>
     <div class="columns">
       <form id="brief" class="panel" autocomplete="off">
+        <label id="contactMode">Contact mode
+          <select id="mode">
+            <option value="phone" selected>Call vendors</option>
+            <option value="practice">Practice negotiation</option>
+          </select>
+        </label>
+        <fieldset id="recipients" hidden disabled></fieldset>
+        <div id="testingBanner" hidden>
+          <strong>AI testing</strong>
+          <p>Voice and text use Sarvam credits. No phone calls.</p>
+          <button type="button" id="exitTesting">Exit AI testing</button>
+        </div>
         <div class="row requestHead"><h2><label for="request">Your request</label></h2><small id="count" translate="no" dir="ltr">0 / 600</small></div>
         <div class="voiceStage" hidden>
           <div id="voiceWaves" class="voiceWaves" aria-hidden="true">
@@ -76,32 +90,7 @@
 
           <div class="voiceControls">
             <button id="dictate" type="button" aria-pressed="false" aria-describedby="voiceHint">Speak request</button>
-            <select id="voiceLang" aria-label="Spoken language">
-              <option value="unknown">Auto-detect (All 23 languages)</option>
-              <option value="hi-IN">Hindi / Hinglish</option>
-              <option value="en-IN">English</option>
-              <option value="ta-IN">Tamil</option>
-              <option value="te-IN">Telugu</option>
-              <option value="kn-IN">Kannada</option>
-              <option value="ml-IN">Malayalam</option>
-              <option value="mr-IN">Marathi</option>
-              <option value="bn-IN">Bengali</option>
-              <option value="gu-IN">Gujarati</option>
-              <option value="pa-IN">Punjabi</option>
-              <option value="od-IN">Odia</option>
-              <option value="as-IN">Assamese</option>
-              <option value="ur-IN">Urdu</option>
-              <option value="ne-IN">Nepali</option>
-              <option value="kok-IN">Konkani</option>
-              <option value="ks-IN">Kashmiri</option>
-              <option value="sd-IN">Sindhi</option>
-              <option value="sa-IN">Sanskrit</option>
-              <option value="sat-IN">Santali</option>
-              <option value="mni-IN">Manipuri</option>
-              <option value="brx-IN">Bodo</option>
-              <option value="mai-IN">Maithili</option>
-              <option value="doi-IN">Dogri</option>
-            </select>
+            <small id="voiceAuto">Auto-detect (All 23 languages)</small>
           </div>
 
           <p id="voiceHint">Tap Speak request, describe any product or service, then pause 3 seconds or tap Stop.</p>
@@ -129,7 +118,7 @@
         <textarea id="request" name="request" dir="auto" maxlength="600" rows="3" placeholder="e.g. Ask wholesalers for a quote on 50 teak chairs, including GST and delivery to Pune." aria-describedby="requestError"></textarea>
         <small id="requestError" role="alert" hidden>Speak your request or type it first.</small>
         <fieldset class="goals">
-          <legend>Goal</legend>
+          <legend>Goal <small id="detectedGoal" hidden>Detected from voice</small></legend>
           <div>
             <label><input type="radio" name="goal" value="bargain" checked><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l7 7 4-4 7 8m0-7v7h-7"/></svg>Bargain</label>
             <label><input type="radio" name="goal" value="quote"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h4"/></svg>Quote</label>
@@ -137,7 +126,6 @@
           </div>
         </fieldset>
         <div class="preferences">
-          <label>Contact mode<select id="mode"><option value="live">Live browser · Sarvam voice + text</option><option value="practice">Rehearsal · Manual vendor replies</option><option value="phone">Phone · Sarvam outbound test</option></select></label>
           <label>Negotiation tone<select name="persona">
             <option value="balanced">Balanced (Friendly &amp; firm)</option>
             <option value="polite">Polite (Soft &amp; respectful)</option>
@@ -214,10 +202,10 @@
         <div id="phoneSetup" hidden>
           <div id="phoneInfo" role="status"></div>
           <button type="button" id="checkCampaign">Check campaign</button>
-          <small>Checks access and agent settings without placing a call.</small>
+          <small>This checks the connection without calling. Review the recipient and request before confirming a paid call.</small>
           <label><input id="consent" type="checkbox"> I have permission from each recipient for an AI call and recording.</label>
         </div>
-        <button class="primary wide" id="start">Create 3 vendor rooms <span>→</span></button>
+        <button class="primary wide" id="start" disabled>Call vendors</button>
       </form>
       <section class="panel board">
         <div class="market" aria-hidden="true">
@@ -269,13 +257,13 @@
         <div class="deskTip"></div>
       </section>
     </div>
-      <a class="scrollCue" href="#sarvamJourney">
+      <a class="scrollCue" dir="ltr" lang="en" translate="no" href="#sarvamJourney">
         <span class="scrollCueText">Scroll down to explore the 10 Sarvam AI services</span>
         <span class="scrollCueArrow" aria-hidden="true">↓</span>
       </a>
     </div>
 
-    <section id="sarvamJourney" class="cinemaShowcase" aria-labelledby="cinemaTitle">
+    <section id="sarvamJourney" dir="ltr" lang="en" translate="no" class="cinemaShowcase" aria-labelledby="cinemaTitle">
       <div class="cinemaTopBar" aria-label="Sarvam AI journey progress">
         <div class="cinemaProgressTrack"><div class="cinemaProgressFill" id="cinemaProgressFill"></div></div>
         <div class="cinemaBarInner">
@@ -568,8 +556,8 @@
                 <span class="modeBadge opt">On-demand</span>
               </div>
               <h3 class="reveal r2">Voice Agents</h3>
-              <p class="reveal r3">Places parallel outbound phone calls to up to 5 enrolled Indian mobile numbers, calling Munim’s live HTTPS webhooks mid-call for strict price guardrails and cross-call leverage.</p>
-              <div class="reveal r4 chapterTry"><strong>Try it in the demo:</strong> Switch <em>Contact mode</em> to <em>Phone · Sarvam outbound test</em> to verify your campaign and dial.</div>
+              <p class="reveal r3">Call one Indian mobile number in single-call mode, or enter up to five recipients in campaign mode.</p>
+              <div class="reveal r4 chapterTry"><strong>Try it in the demo:</strong> Choose <em>Call vendors</em> to verify your campaign and dial.</div>
             </div>
             <div class="reveal r3 chapterVisual" aria-hidden="true">
               <div class="visFrame">
@@ -593,6 +581,11 @@
       <h1>Voice Studio</h1>
       <p>Clone your own voice with Sarvam Content Studio and choose which voice Munim speaks with in vendor rooms.</p>
     </div>
+    <section class="panel testingSettings">
+      <h2>AI testing</h2>
+      <p>Try voice and text in three vendor rooms. This uses Sarvam credits. No phone calls.</p>
+      <button type="button" id="startAiTesting" disabled>Set up AI testing</button>
+    </section>
     <p id="settingsSetupHint" class="anchorBanner" hidden>Add <code>SARVAM_API_KEY</code> to <code>.env</code> and restart Munim to clone, preview, and manage voices with Sarvam Content Studio.</p>
     <div class="columns settingsGrid">
       <form id="cloneForm" class="panel" autocomplete="off">
@@ -660,6 +653,6 @@
     </div>
   </section>
   <section id="room"></section>
-  <footer>Munim &nbsp; / &nbsp; <span>Powered by Sarvam AI</span></footer>
+  <footer dir="ltr" lang="en" translate="no">Munim &nbsp; / &nbsp; <span>Powered by Sarvam AI</span></footer>
 </main>
 </body></html>

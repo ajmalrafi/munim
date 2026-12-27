@@ -665,5 +665,13 @@
   "Describe what you need, then choose a goal.": "প্ৰয়োজন জনাই লক্ষ্য বাছক।",
   "Add a date and both times to enable booking.": "বুকিঙৰ বাবে তাৰিখ আৰু দুয়োটা সময় দিয়ক।",
   "Location and timing": "স্থান আৰু সময়",
-  "Practice with manual replies. No calls are placed.": "নিজে উত্তৰ দি অভ্যাস কৰক। কোনো কল কৰা নহ’ব।"
+  "Practice with manual replies. No calls are placed.": "নিজে উত্তৰ দি অভ্যাস কৰক। কোনো কল কৰা নহ’ব।",
+  "Call vendors": "বিক্ৰেতাক ফোন কৰক",
+  "Practice negotiation": "দৰদামৰ অনুশীলন",
+  "AI testing": "এআই পৰীক্ষা",
+  "Set up AI testing": "এআই পৰীক্ষা ছেট কৰক",
+  "Exit AI testing": "পৰীক্ষাৰ পৰা ওলাওক",
+  "Detected from voice": "কণ্ঠৰ পৰা চিনাক্ত",
+  "Recipient mobile": "ম’বাইল নম্বৰ",
+  "Recipient mobiles": "ম’বাইল নম্বৰসমূহ"
 }

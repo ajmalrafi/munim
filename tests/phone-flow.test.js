@@ -57,12 +57,17 @@ test('speech to registered single call, counter and ceiling with no live service
   })
   const wav=Buffer.alloc(1200)
   wav.write('RIFF')
-  const {text}=await post('/transcribe',wav)
+  const {text}=await post('/transcribe?lang=unknown',wav)
   assert.equal(text,transcript)
   const {fields}=await post('/brief',{text})
   assert.deepEqual([fields.goal,fields.target,fields.ceiling,fields.persona,fields.locality],
     ['bargain',1000,2000,'polite','Pune'])
   for (const [text,goal,target,ceiling] of [
+    ['صرف دستیابی چیک کریں، قیمت مت پوچھیں','availability',0,0],
+    ['سو سموسوں کے لیے مول بھاؤ کریں','bargain',0,0],
+    ['صرف قیمت پوچھیں، مول بھاؤ نہ کریں','quote',0,0],
+    ['Sirf stock check karo','availability',0,0],
+    ['Rate poochna, bargain mat karna','quote',0,0],
     ['Negotiate for 100 samosas. Budget 1000 to 2500. Hard cap 2000.','bargain',1000,2000],
     ['100 समोसे, मोलभाव करना, बजट 1000 से 2000','bargain',1000,2000],
     ['Quote only for 100 samosas. Desired range 1000 to 2000.','quote',0,2000],

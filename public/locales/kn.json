@@ -665,5 +665,13 @@
   "Describe what you need, then choose a goal.": "ಅಗತ್ಯ ತಿಳಿಸಿ ನಂತರ ಗುರಿ ಆಯ್ಕೆಮಾಡಿ.",
   "Add a date and both times to enable booking.": "ಬುಕಿಂಗ್ ಮಾಡಲು ದಿನಾಂಕ ಮತ್ತು ಎರಡೂ ಸಮಯಗಳನ್ನು ನಮೂದಿಸಿ.",
   "Location and timing": "ಸ್ಥಳ ಮತ್ತು ಸಮಯ",
-  "Practice with manual replies. No calls are placed.": "ಸ್ವತಃ ಉತ್ತರಿಸಿ ಅಭ್ಯಾಸ ಮಾಡಿ. ಕರೆ ಮಾಡಲಾಗುವುದಿಲ್ಲ."
+  "Practice with manual replies. No calls are placed.": "ಸ್ವತಃ ಉತ್ತರಿಸಿ ಅಭ್ಯಾಸ ಮಾಡಿ. ಕರೆ ಮಾಡಲಾಗುವುದಿಲ್ಲ.",
+  "Call vendors": "ಮಾರಾಟಗಾರರಿಗೆ ಕರೆ ಮಾಡಿ",
+  "Practice negotiation": "ಚೌಕಾಶಿ ಅಭ್ಯಾಸ",
+  "AI testing": "ಎಐ ಪರೀಕ್ಷೆ",
+  "Set up AI testing": "ಎಐ ಪರೀಕ್ಷೆ ಹೊಂದಿಸಿ",
+  "Exit AI testing": "ಪರೀಕ್ಷೆಯಿಂದ ಹೊರಬನ್ನಿ",
+  "Detected from voice": "ಧ್ವನಿಯಿಂದ ಗುರುತಿಸಲಾಗಿದೆ",
+  "Recipient mobile": "ಮೊಬೈಲ್ ಸಂಖ್ಯೆ",
+  "Recipient mobiles": "ಮೊಬೈಲ್ ಸಂಖ್ಯೆಗಳು"
 }

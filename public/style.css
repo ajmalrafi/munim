@@ -77,7 +77,6 @@ a{color:inherit;text-decoration:none}
 #dictate:before{content:"";width:32px;height:32px;flex:none;background:currentColor;mask:url("/microphone.svg") center/contain no-repeat}
 #dictate.recording:before{mask:none;width:22px;height:22px;border-radius:5px}
 #dictate.recording{background:#ad372c;box-shadow:0 0 0 6px #ad372c26}
-#voiceLang{width:auto;min-width:210px;height:46px;padding:6px 12px;font-size:14px;margin:0;border-radius:999px}
 #voiceHint{font-size:13px;max-width:540px;margin:4px 0 0}
 #voiceStatus{font-size:14px;font-weight:600;color:#095c4e;overflow-wrap:anywhere;margin:10px 0 0}
 #spoken{width:100%;max-width:580px;margin:14px auto 0;padding:8px 14px 10px;background:white;border:1px solid #d5e6dd;border-radius:14px;text-align:left}
@@ -224,14 +223,14 @@ summary{cursor:pointer;color:var(--green,#076752);margin-top:15px;font-size:14px
 #phoneInfo{font-size:14px;overflow-wrap:anywhere;margin-bottom:10px}
 #phoneSetup small{margin-top:6px}
 #phoneSetup label{margin-bottom:0}
-#preview .contact{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line,#dde4df);padding:14px 0;margin:0;cursor:pointer}
+#recipients .contact{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line,#dde4df);padding:14px 0;margin:0;cursor:pointer}
 .contact input[type=checkbox]{width:18px;height:18px;margin:0}
-.contact small{margin-left:auto}
+.contact small{margin-inline-start:auto}
 #recipientNumbers{width:100%;min-height:48px;font-size:18px;letter-spacing:.04em}
 #recipientNumbers[aria-invalid=true]{border-color:#ad372c}
 #recipientError{display:block;color:#ad372c;margin:6px 0}
 #recipientError:empty{display:none}
-#preview .contact input{width:20px;min-height:20px;flex:none}
+#recipients .contact input{width:20px;min-height:20px;flex:none}
 .phoneResults{margin-top:14px;overflow-wrap:anywhere}
 .phoneResults p{margin:4px 0}
 .cards.single{grid-template-columns:minmax(0,1fr)}
@@ -246,7 +245,7 @@ summary{cursor:pointer;color:var(--green,#076752);margin-top:15px;font-size:14px
 #brief textarea:focus{outline:2px solid #419879}
 .terms,blockquote,.chat,#summary{overflow-wrap:anywhere}
 blockquote{margin:6px 0 16px;padding-left:14px;border-left:3px solid #76ba9b}
-@media(max-width:480px){.voiceControls{width:100%}#dictate,#voiceLang{width:100%}.pair{grid-template-columns:1fr}}
+@media(max-width:480px){.voiceControls{width:100%}#dictate{width:100%}.pair{grid-template-columns:1fr}}
 
 .installBtn{padding:6px 12px;font-size:12.5px;border-radius:999px}
 
@@ -262,19 +261,19 @@ nav{height:auto;min-height:72px;padding-block:10px;flex-wrap:wrap}
 #billName{font-size:13px;overflow-wrap:anywhere}
 [hidden]{display:none!important}
 html:not(:lang(en)) body{font-family:"Nirmala UI","Noto Sans",system-ui,sans-serif;line-height:1.65;overflow-wrap:anywhere}
-html:not(:lang(en)) :is(h1,h2,h3,.eyebrow,label,button,select,.button,.tag,.pill){letter-spacing:normal;line-height:1.5;text-transform:none}
-html:not(:lang(en)) h1{font-family:inherit;font-size:clamp(28px,3.4vw,43px);line-height:1.38}
-html:not(:lang(en)) :is(button,.button,select,input,.tag,.actions,.figures,.terms){max-width:100%;min-width:0;height:auto;white-space:normal}
-html:not(:lang(en)) :is(.panel,.cards>*,.row>*,.pair>*,.actions>*,.voiceControls>*,.saving>*){min-width:0}
-html:not(:lang(en)) :is(.row,.voiceControls,.actions,.vendor,.saving,.quote,.toolbar){flex-wrap:wrap}
-html:not(:lang(en)) select{text-overflow:ellipsis}
-[dir=rtl] :is(.panel,.terms,.receipt,.chat,#spoken,.stackBar.left,footer){text-align:start}
+html:not(:lang(en)) :is(h1,h2,h3,.eyebrow,label,button,select,.button,.tag,.pill):where(:not(:lang(en))){letter-spacing:normal;line-height:1.5;text-transform:none}
+html:not(:lang(en)) h1:where(:not(:lang(en))){font-family:inherit;font-size:clamp(28px,3.4vw,43px);line-height:1.38}
+html:not(:lang(en)) :is(button,.button,select,input,.tag,.actions,.figures,.terms):where(:not(:lang(en))){max-width:100%;min-width:0;height:auto;white-space:normal}
+html:not(:lang(en)) :is(.panel,.cards>*,.row>*,.pair>*,.actions>*,.voiceControls>*,.saving>*):where(:not(:lang(en))){min-width:0}
+html:not(:lang(en)) :is(.row,.voiceControls,.actions,.vendor,.saving,.quote,.toolbar):where(:not(:lang(en))){flex-wrap:wrap}
+html:not(:lang(en)) select:where(:not(:lang(en))){text-overflow:ellipsis}
+[dir=rtl] :is(.panel,.terms,.receipt,.chat,#spoken,.stackBar.left){text-align:start}
 
 [dir=rtl] .vendor small{margin:0;margin-inline-start:auto}
 [dir=rtl] #status:before{margin:0;margin-inline-end:7px}
 [dir=rtl] :is(.figures b,.quote b,.saving strong,.time,.brand){unicode-bidi:isolate;direction:ltr}
 [dir=rtl] :is(input[type=date],input[type=time],input[type=number]){direction:ltr}
-:lang(ur) :is(button,label,select,small){line-height:1.9}
+:is(button,label,select,small):lang(ur){line-height:1.9}
 @media(max-width:760px){
   nav{min-height:62px;gap:8px}
   .navright{flex:1;gap:8px}
@@ -750,7 +749,7 @@ body{overflow-x:hidden}
   .scrollCueArrow,.visWaveBars i,.visScanBeam{animation:none}
 }
 
-[dir=rtl] .chapterCopy,[dir=rtl] .visFrame{text-align:start}
+.cinemaShowcase,.scrollCue,footer{direction:ltr;unicode-bidi:isolate;font-family:"Segoe UI",Arial,sans-serif;line-height:1.5;overflow-wrap:normal}
 
 @media(max-width:860px){
   .cinemaDots,.cinemaLegend{display:none}
@@ -787,6 +786,13 @@ header nav{min-height:70px}
 .welcome em{color:var(--green);position:relative;display:inline-block}
 .welcome em:after{pointer-events:none;content:"";position:absolute;bottom:-9px;right:2%;width:57%;height:8px;border-top:4px solid #efb84e;border-radius:50%;transform:rotate(-3deg)}
 .welcome p{font-size:16px;margin:11px 0 0}
+#contactMode{margin:0 0 16px}
+#recipients{min-width:0;margin:0 0 20px;padding:0;border:0}
+#recipients label{margin:0}
+#testingBanner,.testingSettings{margin-bottom:20px;background:var(--mint)}
+#testingBanner{border-radius:12px;padding:16px}
+#voiceAuto{font-size:14px;text-align:center;margin:0}
+#detectedGoal{display:inline-block;margin:0 8px;color:var(--green)}
 .appViewport .columns{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px;align-items:start}
 .panel{box-shadow:0 5px 16px #143c2f06,0 2px 4px #143c2f04;border-radius:20px}
 #brief{padding:25px 28px 28px}
@@ -802,22 +808,19 @@ header nav{min-height:70px}
 #brief #dictate{flex:1 0 100%;width:100%;min-height:88px;gap:14px;background:var(--green);color:white;border:0;border-radius:18px;font-size:21px;padding:18px;box-shadow:0 4px 12px #07675222}
 #brief #dictate.recording{background:#ac3629}
 #dictate.recording{color:white;background:#ac3629}
-#voiceLang{border-radius:10px;height:44px;min-width:0;max-width:100%;width:100%}
 .appViewport .voiceWaves{display:none;max-width:100%}
 .appViewport .voiceWaves.listening{display:flex;height:42px;margin:auto}
 #voiceHint{margin-top:6px}
 .goals{padding:0;border:none;min-width:0;margin:19px 0 0}
 .goals legend,.preferences label{font-size:14px;font-weight:600;padding:0}
-.goals>div,.preferences{display:grid;gap:10px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.goals>div{display:grid;gap:10px;grid-template-columns:repeat(3,minmax(0,1fr))}
 .goals>div{margin-top:8px}
 .goals label{position:relative;min-height:50px;justify-content:center;border:1px solid #d1ded6;border-radius:11px;padding:9px 5px;font-size:14px;line-height:1.35;cursor:pointer;margin:0;color:#455d56;overflow-wrap:anywhere;text-align:center}
 .goals input{position:absolute;opacity:0;width:100%;height:100%;inset:0;margin:0;cursor:pointer}
 .goals label:hover{background:#f4faf7}
 .goals label:has(:checked){background:#e3f6ed;border-color:#008266;box-shadow:inset 0 0 0 .6px #008266;color:#00674e}
 .goals label:has(:focus-visible),:focus-visible{outline:3px solid #098968;outline-offset:3px}
-.preferences{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:14px}
 .preferences label{margin:18px 0 3px;min-width:0}
-.preferences label:first-child:has(+[hidden]){grid-column:1/-1}
 .preferences select,.voicePref select{font-size:14px;text-overflow:ellipsis}
 .voicePref label{font-size:14px;font-weight:600;margin:14px 0 3px;min-width:0}
 .settingsHead{padding:26px 0 18px}
@@ -867,8 +870,7 @@ header nav{min-height:70px}
 .vendor{padding:13px 0;font-size:15px}
 .vendor small{font-size:13px}
 .avatar{width:36px;height:36px;border-radius:50%}
-.board.phone{margin:14px 0;padding:16px;box-shadow:none}
-.phone .market{display:none}
+.board .row{flex-wrap:wrap}
 .deskTip:not(:empty){padding:12px;background:var(--paper);border-radius:10px}
 .scrollCue{font-size:12px;letter-spacing:.25px;text-transform:none}
 .deskActions,.receipt{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
@@ -895,7 +897,6 @@ header nav{min-height:70px}
   .appViewport .columns{grid-template-columns:minmax(0,1fr) minmax(300px,.73fr);gap:16px}
   .goals label{flex-direction:column;gap:4px}
   #brief{padding:20px}
-  .preferences{grid-template-columns:1fr}
   .preferences label{margin:13px 0 0}
   .welcome{padding:24px 0 20px}
   .board{padding-inline:18px}
@@ -912,7 +913,6 @@ header nav{min-height:70px}
   #guideButton svg,#settingsLink svg{width:23px;height:23px}
   #status{font-size:12px}
   .welcome p{font-size:15px}
-  .preferences{gap:0}
   #brief select,#brief input:not([type=radio]),#room input,#room select,#spoken #summary{font-size:16px;min-height:46px;max-width:100%}
   #brief input[type=checkbox],#room input[type=checkbox]{min-height:0;width:20px;height:20px;vertical-align:middle}
   #brief .times{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -926,8 +926,6 @@ header nav{min-height:70px}
   .quote small{width:100%}
   .quote button{flex:1 1 auto}
   .voiceControls>*{flex:1 1 160px}
-  .board:not(.phone) .market{display:none}
-  .board{padding-top:17px}
   .scrollCue{min-height:44px;text-align:center}
   .pagehead h1{overflow-wrap:anywhere}
 }

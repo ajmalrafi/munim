@@ -665,5 +665,13 @@
   "Describe what you need, then choose a goal.": "మీ అవసరం తెలిపి లక్ష్యాన్ని ఎంచుకోండి.",
   "Add a date and both times to enable booking.": "బుకింగ్ కోసం తేదీ, రెండు సమయాలు నమోదు చేయండి.",
   "Location and timing": "స్థలం మరియు సమయం",
-  "Practice with manual replies. No calls are placed.": "జవాబులు మీరే ఇచ్చి సాధన చేయండి. కాల్ చేయబడదు."
+  "Practice with manual replies. No calls are placed.": "జవాబులు మీరే ఇచ్చి సాధన చేయండి. కాల్ చేయబడదు.",
+  "Call vendors": "విక్రేతలకు కాల్ చేయండి",
+  "Practice negotiation": "బేరం సాధన",
+  "AI testing": "ఏఐ పరీక్ష",
+  "Set up AI testing": "ఏఐ పరీక్షను సెటప్ చేయండి",
+  "Exit AI testing": "పరీక్ష నుండి నిష్క్రమించండి",
+  "Detected from voice": "మాటల ద్వారా గుర్తించబడింది",
+  "Recipient mobile": "మొబైల్ నంబర్",
+  "Recipient mobiles": "మొబైల్ నంబర్లు"
 }

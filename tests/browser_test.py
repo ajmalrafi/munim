@@ -63,9 +63,12 @@ def navigation(page, base):
     assert len(languages) == 13
     placeholder = page.locator("#request").get_attribute("placeholder")
     page.fill("#request", "50 chairs")
+    title = page.locator("#cinemaTitle").inner_text()
     for lang in languages + ["en"]:
         page.select_option("#pageLanguage", lang)
         expect(page.locator("html")).to_have_attribute("lang", lang)
+        expect(page.locator("#sarvamJourney")).to_have_css("direction", "ltr")
+        assert page.locator("#cinemaTitle").inner_text() == title
         if lang != "en":
             expect(page.locator(".welcome em")).not_to_have_text("Compare offers.")
             expect(page.locator("#request")).not_to_have_attribute("placeholder", placeholder)
@@ -82,6 +85,11 @@ def workspace(page):
     expect(page.locator("#guide")).to_be_visible()
     page.keyboard.press("Escape")
     expect(page.locator("#guideButton")).to_be_focused()
+    expect(page.locator("#mode")).to_have_value("phone")
+    expect(page.locator("#recipientNumbers")).to_be_visible()
+    expect(page.locator(".board .market")).to_be_visible()
+    page.select_option("#mode", "practice")
+    expect(page.locator(".board .market")).to_be_visible()
     page.click("#start")
     expect(page.locator("#requestError")).to_be_visible()
     expect(page.locator("#request")).to_be_focused()
@@ -99,7 +107,7 @@ def workspace(page):
     expect(page.locator("[name=ceiling]")).to_be_hidden()
     expect(page.locator("#bookingHint")).to_be_hidden()
     page.select_option("#mode", "phone")
-    expect(page.locator("#brief .board")).to_be_visible()
+    expect(page.locator("#brief #recipientNumbers")).to_be_visible()
     expect(page.locator("#start")).to_be_disabled()
     page.select_option("#mode", "practice")
     expect(page.locator("#start")).to_be_enabled()
@@ -204,7 +212,7 @@ def availability(owner):
 
 
 def document(owner):
-    owner.select_option("#mode", "live")
+    owner.select_option("#mode", "practice")
     owner.click("#sarvamOpts summary")
     owner.route("**/document?*", lambda route: route.fulfill(json={"extracted": {
         "vendor_name": "Sample Office Supplies", "item_summary": "Office chair, Desk lamp",
@@ -225,8 +233,13 @@ def document(owner):
 
 
 def voice(owner):
-    owner.select_option("#mode", "live")
+    owner.click("#settingsLink")
+    owner.click("#startAiTesting")
+    expect(owner.locator("#testingBanner")).to_be_visible()
+    expect(owner.locator("#recipientNumbers")).to_be_hidden()
     record(owner, "#dictate")
+    expect(owner.locator("#detectedGoal")).to_be_visible()
+    expect(owner.locator("[name=goal][value=quote]")).to_be_checked()
     expect(owner.locator("#request")).to_have_value("Wholesale quotation for 50 chairs")
     owner.click("#start")
     room = join(owner)

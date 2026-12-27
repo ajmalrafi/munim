@@ -665,5 +665,13 @@
   "Describe what you need, then choose a goal.": "தேவையைச் சொல்லி இலக்கைத் தேர்ந்தெடுக்கவும்.",
   "Add a date and both times to enable booking.": "முன்பதிவுக்குத் தேதியையும் இரு நேரங்களையும் உள்ளிடவும்.",
   "Location and timing": "இடம் மற்றும் நேரம்",
-  "Practice with manual replies. No calls are placed.": "நீங்களே பதிலளித்துப் பயிற்சி செய்யுங்கள். அழைப்புகள் எதுவும் செல்லாது."
+  "Practice with manual replies. No calls are placed.": "நீங்களே பதிலளித்துப் பயிற்சி செய்யுங்கள். அழைப்புகள் எதுவும் செல்லாது.",
+  "Call vendors": "விற்பனையாளர்களை அழைக்கவும்",
+  "Practice negotiation": "பேரம் பேசிப் பழகுங்கள்",
+  "AI testing": "ஏஐ சோதனை",
+  "Set up AI testing": "ஏஐ சோதனையை அமைக்கவும்",
+  "Exit AI testing": "சோதனையிலிருந்து வெளியேறு",
+  "Detected from voice": "குரல் மூலம் கண்டறியப்பட்டது",
+  "Recipient mobile": "கைபேசி எண்",
+  "Recipient mobiles": "கைபேசி எண்கள்"
 }

@@ -528,10 +528,11 @@ function supportedGoal(text, predicted, range) {
   const negotiate=/\b(?:negotiat\w*|bargain\w*|haggle|talk (?:them|him|her) down|get (?:me )?a (?:better|lower) (?:rate|price)|kam kar\w*|mol bhaav)\b|मोल\s*भाव|भाव\s*ताव|बार्गेन|नेगोशिएट|कम\s*(?:करा|करवा|कर दो|करना)|सस्ता कर/i
   const fixed=/\b(?:no|don.t|do not|without) (?:any )?(?:negotiat\w*|bargain\w*|haggl\w*)\b|(?:मोलभाव|बार्गेन|कम)\s*(?:मत|नहीं)/i
   // Quantity words like "kitna", "कितनी" and "how much stock" alone carry no pricing intent.
-  if (stockOnly.test(text)) return 'availability'
-  if (fixed.test(text)) return 'quote'
+  if (stockOnly.test(text) || /صرف\s*(?:دستیابی|اسٹاک)|(?:قیمت|دام|ریٹ)\s*(?:مت|نہ)\s*پوچھ|\bsirf (?:stock|availability)\b/i.test(text)) return 'availability'
+  if (fixed.test(text) || /(?:مول\s*بھاؤ|بھاؤ تاؤ|بارگین)\s*(?:مت|نہ)|\b(?:bargain|mol bhaav) mat\b/i.test(text)) return 'quote'
   if (/\b(?:quote only|only (?:a )?quote|just (?:a )?quote)\b/i.test(text)) return 'quote'
-  if (negotiate.test(text)) return 'bargain'
+  if (negotiate.test(text) || /مول\s*بھاؤ|بھاؤ تاؤ|بارگین|(?:ریٹ|قیمت|دام)\s*کم\s*کر/.test(text)) return 'bargain'
+  if (/صرف\s*(?:قیمت|دام|ریٹ|کوٹیشن)|\bsirf (?:daam|rate|price|quote)\b/i.test(text)) return 'quote'
   if (range?.low && predicted!=='availability' && /\b(?:desired range|target range|ceiling|highest you can go)\b/i.test(text)) return 'bargain'
   if (/\b(?:quot(?:e|es|ation|ations)|pricing|price|rates?|cost|estimate|kitna\s+(?:paisa|padega|lagega|rupay|rupees)|daam|bhav|bhaav|how much(?!\s+(?:stock|inventory|material|quantity|time|lead time|capacity|space)\b))\b|कीमत|मूल्य|दाम|कितन[ाेी]\s*(?:रुप|पैस|पड़े|लगे|चार्ज|महँग|कीमत|दाम)|रेट|कोटेशन|भाव/i.test(text))
     return predicted==='bargain' && !/\bquot(?:e|ation)s?\b|कोटेशन/i.test(text) ? 'bargain' : 'quote'
