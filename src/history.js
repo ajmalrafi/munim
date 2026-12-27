@@ -25,7 +25,9 @@ export function report(run) {
         opening:q?.opening??r.initialQuote??c.reported?.opening??null,
         quoted:q?.amount??c.total??c.reported?.quoted??null,
         closing:c.closing??null,
-        verified:verified?r.finalQuote:null,savings:verified?r.savedRupees:null,
+        verified:verified?r.finalQuote:c.vendorPriceVerified?c.closing:null,
+        verificationSource:verified?'confirmed_readback':c.vendorPriceVerified?'vendor_statement':null,
+        savings:verified?r.savedRupees:null,
         slot:r.earliestSlot,fees:r.hiddenChargesCaught,availability:c.availability||null,
         detail:c.mismatch?'Transcript conflict':q?.phase==='over_limit'?'Above limit':
           q?.phase==='opt_out'?'Opted out':q?.phase==='void'?'Withdrawn':

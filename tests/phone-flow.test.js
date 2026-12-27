@@ -33,7 +33,7 @@ test('speech to registered single call, counter and ceiling with no live service
     return result.json()
   }
   const transcript='Negotiate for 100 samosas in Pune. Desired range is between ₹1,000 and ₹2,000. Highest you can go is 2000.'
-  let connected=false, dials=0, scope, request, variables
+  let connected=false, dials=0, scope, request, variables, interpretations=0
   t.mock.method(globalThis,'fetch',async(url,opts)=>{
     const {origin,pathname}=new URL(url)
     if (origin==='https://callback.invalid') {
@@ -54,6 +54,11 @@ test('speech to registered single call, counter and ceiling with no live service
       }
       const fields={request:'100 samosas',goal:'quote',persona:'polite',locality:'Pune',
         date:'',start:'',end:'',target:0,ceiling:0,clarification:'',timingEvidence:'',priceEvidence:''}
+      interpretations++
+      const source=JSON.parse(JSON.parse(opts.body).messages.at(-1).content)
+      if (source==='Which one?') Object.assign(fields,{request:'',clarification:'What should I ask for?'})
+      if (source==='Private price') fields.request='100 samosas within 2000 rupees'
+      if (source==='Unavailable') return new Response(null,{status:503})
       return Response.json({choices:[{message:{content:JSON.stringify(fields)}}]})
     }
     if (pathname.endsWith('/attempts')) return Response.json({items:readHistory?
@@ -72,7 +77,8 @@ test('speech to registered single call, counter and ceiling with no live service
   wav.write('RIFF')
   const {text}=await post('/transcribe?lang=unknown',wav)
   assert.equal(text,transcript)
-  const {fields}=await post('/brief',{text})
+  const {fields,reviewId}=await post('/brief',{text,language:'hi-IN'})
+  assert.ok(reviewId)
   assert.deepEqual([fields.goal,fields.target,fields.ceiling,fields.persona,fields.locality],
     ['bargain',1000,2000,'polite','Pune'])
   for (const [text,goal,target,ceiling] of [
@@ -105,7 +111,19 @@ test('speech to registered single call, counter and ceiling with no live service
   const {contacts,missing}=await cfg()
   assert.deepEqual(contacts,[])
   assert.deepEqual(missing,[])
-  const payload={phone:true,live:true,approved:true,brief:{...fields,requestLanguage:'hi-IN'},contacts:[{number:'90000 00000'}]}
+  const payload={phone:true,live:true,approved:true,reviewId,brief:fields,contacts:[{number:'90000 00000'}]}
+  const unclear=await post('/brief',{text:'Which one?'})
+  assert.equal(unclear.reviewId,null)
+  assert.match(unclear.fields.clarification,/What should/)
+  assert.match((await post('/start',{...payload,reviewId:unclear.reviewId})).error,/review.*AI/i)
+  assert.match((await post('/brief',{text:'Private price'})).error,/private budget/)
+  assert.ok((await post('/brief',{text:'Unavailable'})).error)
+  const beforeCalls=interpretations
+  assert.match((await post('/start',{...payload,reviewId:undefined})).error,/review.*AI/i)
+  for (const edit of [{request:'Raw request with private budget'},{ceiling:3000},{locality:'Other town'},{requestLanguage:'en'}]) {
+    assert.match((await post('/start',{...payload,brief:{...fields,...edit}})).error,/changed after AI review/)
+  }
+  assert.equal(dials,0)
   assert.match((await post('/start',{...payload,contacts:[]})).error,/recipients/)
   assert.match((await post('/start',{...payload,contacts:[{number:'123'}]})).error,/valid Indian/)
   assert.match((await post('/start',{...payload,approved:false})).error,/consent/)
@@ -121,6 +139,7 @@ test('speech to registered single call, counter and ceiling with no live service
   const {owner,error}=await post('/start',payload)
   assert.ok(owner,error)
   assert.equal(dials,1)
+  assert.equal(interpretations,beforeCalls)
   assert.equal(request.user_config.user_phone_number,'+919000000000')
   assert.deepEqual((await cfg()).contacts,[])
   assert.doesNotMatch(scope,/9000000000/)
@@ -129,7 +148,8 @@ test('speech to registered single call, counter and ceiling with no live service
   assert.match(request.app_config.app_overrides.initial_bot_message,/नमस्ते.*रिकॉर्ड/)
   assert.doesNotMatch(request.app_config.app_overrides.initial_bot_message,/AC service|samosa/i)
   assert.deepEqual(Object.keys(variables).sort(),['dial_ref','job_scope'])
-  assert.match(scope,/^Negotiate.*polite.*100 samosas.*Pune/)
+  assert.match(scope,/^Negotiate.*polite.*Request: 100 samosas.*Location: Pune/)
+  assert.doesNotMatch(scope,/Date:|Time window:/)
   assert.doesNotMatch(scope,/2000|1000|without bargaining/)
   const args={dial_ref:variables.dial_ref,interaction_id:'fixture',revision:0}
   const tool=(name,data)=>post('/voice/'+name,{...args,...data},'Bearer '+process.env.VOICE_TOOL_SECRET)

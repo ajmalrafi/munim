@@ -16,8 +16,7 @@ export function requestLanguage(text,detected='') {
   return /\b(?:mujhe|chahiye|chahie|poochna|puchna|kitna|molbhav|karo|karna)\b/i.test(text)?'hi':'en'
 }
 
-// Interpret common typed instructions locally. Voice and explicit AI review
-// provide richer structured fields, kept separately from the editable text.
+// Local draft preview, practice mode and a second check on private limits.
 export function typedRequest(text,today) {
   let target=0,ceiling=0,date='',start='',end=''
   const limit=value=>{ ceiling=ceiling ? Math.min(ceiling,value) : value }
@@ -50,7 +49,7 @@ export function typedRequest(text,today) {
 
 export function needsBudgetReview(brief) {
   const text=[brief.request,brief.locality].join(' ')
-  return /\b(?:budget|ceiling|hard cap|private limit|target price|desired range|highest you can go|do not exceed)\b.{0,40}\d|(?:बजट|बजेट|بجٹ).{0,40}\p{N}|₹\s*\d|\b(?:INR|Rs\.?)\s*\d/iu.test(text)
+  return /\b(?:budget|ceiling|hard cap|private limit|target price|desired range|highest you can go|do not exceed)\b.{0,40}\d|(?:बजट|बजेट|بجٹ).{0,40}\p{N}|₹\s*\d|\b(?:INR|Rs\.?)\s*\d|\d\s*(?:INR|rupees|Rs\b|रुपये)/iu.test(text)
 }
 
 export function requestBrief(fields,goal,benchmark=0) {
@@ -58,5 +57,7 @@ export function requestBrief(fields,goal,benchmark=0) {
   const ceiling=goal==='availability'?0:Number(fields.ceiling||0)
   const fallback=Math.round(benchmark*0.9)
   const target=goal==='bargain'?Number(fields.target||(ceiling?Math.min(fallback,ceiling):fallback)):0
-  return {request,goal,locality,date,start,end,persona,target,ceiling}
+  const brief={request,goal,locality,date,start,end,persona,target,ceiling}
+  if (fields.requestLanguage) brief.requestLanguage=fields.requestLanguage
+  return brief
 }

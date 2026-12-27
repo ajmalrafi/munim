@@ -179,7 +179,7 @@ export function initHistory(api) {
   document.title=$('#historyTitle').textContent+' · Munim'
   function draw() {
     const item=page.items[0]
-    info.textContent=item.status==='In progress'?'Updating every 10 seconds.':'Durations are in minutes and seconds. Only verified prices count toward savings.'
+    info.textContent=item.status==='In progress'?'Updating every 10 seconds.':'Durations are in minutes and seconds. A verified quote confirms the price. Savings require a confirmed agreement.'
     list.innerHTML=campaignCard(item)
   }
   function schedule() {

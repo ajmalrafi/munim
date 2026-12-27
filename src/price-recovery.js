@@ -3,7 +3,7 @@ import {historyPrices} from './sarvam/campaign.js'
 function missing(row,call) {
   return row.goal!=='availability' && call.outcome==='Answered' && call.attemptId &&
     !['Opted out','Withdrawn','Transcript conflict'].includes(call.detail) &&
-    (call.opening==null || call.quoted==null)
+    (call.opening==null || (call.quoted==null && call.verified==null))
 }
 
 // Work exclusively on raw stored reports. Never write the masked demo response
@@ -28,7 +28,7 @@ export function priceRecovery(store,monitored,lookup=historyPrices) {
       if (!(call.opening==null && p.opening || call.quoted==null && p.quoted)) continue
       call.interactionId??=p.interactionId
       call.opening??=p.opening??null
-      call.quoted??=call.verified??p.quoted??null
+      call.quoted??=p.quoted??null
       if (!call.verified && !call.closing && !['Above limit','Above your limit'].includes(call.detail))
         call.detail='Recorded by agent · unverified'
       changed=true

@@ -79,7 +79,13 @@ export function agentScope(b) {
   const goals={availability:'Check availability only. Do not ask for a price.',quote:'Collect a quote without bargaining.',bargain:'Negotiate a nonbinding quote. On this call, check all charges and use the counter tool to seek a lower total even if the first price is good. Respect a firm price or refusal. Confirm the final total.'}
   const anchorNote = b.anchor?.total ? ` Past invoice benchmark: ${money(b.anchor.total)} all-inclusive.` : ''
   const tone=b.goal==='bargain' ? ' Tone: '+(PERSONAS.has(b.persona)?b.persona:'balanced')+'.' : ''
-  return goals[b.goal||'bargain']+tone+' '+scope(b)+anchorNote
+  const facts=b.request ? [
+    'Request: '+b.request,
+    b.locality && 'Location: '+b.locality,
+    b.date && 'Date: '+b.date,
+    b.start && 'Time window: '+b.start+'–'+b.end+' IST'
+  ].filter(Boolean).join(' · ') : scope(b)
+  return goals[b.goal||'bargain']+tone+' '+facts+anchorNote
 }
 
 export function scope(b) {

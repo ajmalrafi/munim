@@ -28,7 +28,7 @@ git push -u origin render-ready
 1. In the [Render Dashboard](https://dashboard.render.com), select **New → Blueprint** and connect GitHub repository **ajmalrafi/munim**.
 2. Select branch **render-ready**, Blueprint path **render.yaml**, and name the Blueprint **Munim**. Review the preview for a single **Free** Docker web service in Singapore. No database, disk or worker is needed. If the service name is unavailable, change the name in the Blueprint and push the change before proceeding.
 3. Provide the three secret values below directly in Render and deploy the Blueprint. Do not upload your entire local environment file.
-4. Wait until the service is live. Copy the exact **onrender.com** address assigned by Render. The homepage, campaign reports, CSV exports, available conversations and voice names are public. Review the content before sharing. Use **Sign in** with username **munim** and your dashboard password for dialing, paid features and voice management.
+4. Wait until the service is live. Copy the exact **onrender.com** address assigned by Render. The homepage, campaign reports, CSV exports, available conversations and voice names are public. Review the content before sharing. Open `/signin` directly with username **munim** and your dashboard password for dialing, paid features and voice management.
 
 | Render variable | Value |
 | --- | --- |
@@ -84,7 +84,7 @@ Choose **Call vendors → Check call setup**. This tests both public paths again
 
 Munim checks Sarvam quote events for answered price enquiries when callback amounts are missing. It checks up to five times during monitoring, then schedules up to two more checks one minute apart for incomplete reports. On startup it scans older campaigns. Opening a report also checks for missing prices, with a 30-second cooldown per campaign. Background checks require a running server.
 
-Recovery reads analytics without dialing or running model inference. It saves missing opening and last recorded amounts as unverified evidence. Only an explicit all-inclusive quote event supplies a last recorded amount from analytics. If Sarvam has no matching events, the fields remain blank. No new environment variables or database migration are needed.
+Recovery reads analytics without dialing or running model inference. Trace data alone is unverified. A clear, all-inclusive vendor statement corroborated by a matching amount or an opening price plus an explicit delivery fee can verify a price. It cannot establish agreement or savings. Only an explicit all-inclusive quote event supplies a last recorded amount from analytics. If Sarvam has no matching events, the fields remain blank. No new environment variables or database migration are needed.
 
 The Munim project in Mumbai already has the private `munim_campaigns` table. For a different project, run [the database migration](campaign-history.sql) once. In the Render service, add these two environment variables and deploy the updated code.
 

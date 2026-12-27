@@ -24,6 +24,7 @@ test('one request preserves timing and keeps budget out of vendor scope',()=>{
   assert.equal(brief.request,'100 samosas in Pune')
   assert.deepEqual([brief.date,brief.start,brief.end,brief.target,brief.ceiling],['2099-01-01','10:00','13:00',1000,2000])
   assert.doesNotMatch(agentScope(brief),/budget|1000|2000/i)
+  assert.match(agentScope(brief),/Request: 100 samosas in Pune.*Date: 2099-01-01.*Time window: 10:00–13:00 IST/)
   assert.equal(requestBrief(fields,'quote').target,0)
   assert.equal(requestBrief(fields,'availability').ceiling,0)
   const flexible=typedRequest('100 samosas. Ceiling 2000','2099-01-01')

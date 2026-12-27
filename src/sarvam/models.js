@@ -610,7 +610,7 @@ function buyerBudget(text) {
 }
 
 export async function brief(text,today) {
-  const result=await extract(`You turn a buyer's spoken request into an enquiry for suppliers. Read English, Hindi, Hinglish and other Indian languages in their native script or transliteration. Today in India: ${today}.
+  const result=await extract(`You turn a buyer's spoken or typed request into an enquiry for suppliers. Read English, Hindi, Hinglish and other Indian languages in their native script or transliteration. Today in India: ${today}.
     Decide the purpose from the speaker's verbs, not the merchandise:
     "Ask wholesalers for quotations for fifty chairs" => bargain. "क्या दुकान में ये मॉडल है? दाम मत पूछना" => availability.
     "थोड़ा रेट कम करवा दो" => bargain. "Find suppliers and check their price and stock" => bargain.
@@ -618,6 +618,7 @@ export async function brief(text,today) {
     If bargaining is requested with a whole-order desired range, the lower end is the target and the upper end is the private ceiling. A separately stated hard maximum must never be exceeded. Quote-only and stock-only instructions take precedence over a budget.
     Set persona to polite for a gentle approach, desi_uncle for a direct skeptical approach, otherwise balanced.
     Write request in simple English for the vendor. Keep original item, exact count, specifications, brands, terms, MOQ, delivery and requested inclusions. No AC or service defaults.
+    Keep the goal and negotiation instructions out of the request field. If the product or service is unclear or essential details conflict, ask one concise clarification instead of guessing. Optional dates, time windows and budgets may be absent.
     Never include private budget, buyer target, ceiling, strategy, private address or contacts in request or locality.
     locality is stated city/area only. Copy the exact words about timing from the input into timingEvidence when explicitly supplied. Otherwise timingEvidence,date,start,end MUST all be "". No default date or business hours. ISO date and two IST HH:MM times only for an explicit window. Keep vague preferences in the request.
     For buyer budget only, copy the exact source words including the amount into priceEvidence. If absent set priceEvidence="" and target=0, ceiling=0. Quantities, previous prices, supplier rates and model numbers are never budgets.
@@ -625,6 +626,7 @@ export async function brief(text,today) {
     text,{...fields,timingEvidence:string,priceEvidence:string})
   const {timingEvidence,priceEvidence,...b}=result
   b.request=b.request.trim()
+  if (!b.request && b.clarification?.trim()) return b
   if (!b.request || b.request.length>600) throw Error('Check the wording in your transcript and try again.')
   const range=buyerBudget(text)
   b.goal=supportedGoal(text,b.goal,range)

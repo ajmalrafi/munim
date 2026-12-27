@@ -1,4 +1,5 @@
 import {maskMobiles} from '../public/phone.js'
+import {requestLanguage,requestBrief,typedRequest,needsBudgetReview} from '../public/request.js'
 import {localeFiles} from '../public/languages.js'
 import * as hooks from './sarvam/tools.js'
 import * as voice from './sarvam/campaign.js'
@@ -13,6 +14,35 @@ import * as sarvam from './sarvam/models.js'
 import {active, todayIST, validateBrief, scope, join, negotiate, eligibility, book, decide, endCall, isBareYes} from './quotes/policy.js'
 
 const sessions = new Map()
+// Keep only the structured interpretation for the review step. A client may
+// change the goal and attach a benchmark, but cannot replace the vendor text.
+const reviews=new Map()
+function review(result,today) {
+  const {text,fields}=result
+  const local=typedRequest(text,today)
+  if (fields.goal!=='availability' && local.ceiling)
+    fields.ceiling=Math.min(local.ceiling,fields.ceiling||local.ceiling)
+  if (fields.goal==='bargain' && local.target) fields.target=local.target
+  fields.requestLanguage=requestLanguage(text,result.language)
+  if (fields.clarification?.trim()) return {...result,reviewId:null}
+  const brief=requestBrief(fields,fields.goal)
+  validateBrief(brief)
+  if (needsBudgetReview(brief)) throw Error('The vendor message may contain your private budget. Reword the request and review it again.')
+  if (reviews.size>=256) reviews.delete(reviews.keys().next().value)
+  const reviewId=randomUUID()
+  reviews.set(reviewId,{fields,today,expires:Date.now()+30*60000})
+  return {...result,reviewId}
+}
+
+function reviewedPhoneBrief(brief,extras) {
+  const saved=reviews.get(extras.reviewId)
+  if (!saved || saved.expires<=Date.now() || saved.today!==todayIST())
+    throw Error('Review the request with AI again before calling.')
+  const expected=requestBrief(saved.fields,brief?.goal,extras.anchor?.total)
+  if (Object.keys(expected).some(key=>brief?.[key]!==expected[key]))
+    throw Error('The request changed after AI review. Review it again before calling.')
+  return expected
+}
 const staticAssets = [
   'languages.js','i18n.js',...localeFiles,
   'index.html','app.js','style.css','mic.js','phone.js','request.js','history.js',
@@ -32,6 +62,7 @@ function staticMime(path) {
 }
 const vendors = ['Vendor A','Vendor B','Vendor C','Vendor D','Vendor E']
 let lastCampaign=0
+const campaignWait=()=>Math.max(0,lastCampaign+600000-Date.now())
 const port = Number(sarvam.setting('PORT') || 4173)
 const host = sarvam.setting('HOST') || (process.env.PORT ? '0.0.0.0' : '127.0.0.1')
 const render = process.env.RENDER==='true' || Boolean(process.env.RENDER_EXTERNAL_HOSTNAME)
@@ -109,8 +140,9 @@ async function start(brief,live,phone,approved,selection,extras={}) {
   if (phone && !dialingAllowed) throw Error('Outbound calls are disabled on this server.')
   if (phone && (!live || !approved)) throw Error('Confirm consent before placing real calls.')
   const config=phone && voice.select(requirePhone(),selection)
+  if (phone) brief=reviewedPhoneBrief(brief,extras)
   brief=validateBrief({...brief,anchor:extras.anchor||null,count:phone?config.numbers.length:3})
-  if (phone && Date.now()-lastCampaign<600000) throw Error('Wait ten minutes before another submission. Check Sarvam before retrying.')
+  if (phone && campaignWait()) throw Error('Another campaign was submitted recently. Check call setup again to see the time remaining.')
   if (live && !sarvam.configured()) throw Error('Add the Sarvam key first.')
   if (sessions.size >= 160) throw Error('Session capacity reached. Restart the demo to clear it.')
   const owner = randomUUID()
@@ -204,6 +236,7 @@ function expire(run) {
 }
 
 const sweepTimer = setInterval(()=>{
+  for (const [id,item] of reviews) if (item.expires<=Date.now()) reviews.delete(id)
   for (const {run,call} of sessions.values()) {
     if (call) continue
     if (Date.now()-run.created>2*3600000) cleanup(run)
@@ -240,7 +273,7 @@ function view({run,call}) {
       receipt:receipt(c,brief),progress:c.stage==='dialing'?c.progress:undefined,retries:c.retries,
       opening:c.opening??c.liveQuote?.opening??c.reported?.opening,total:c.total??c.closing??c.liveQuote?.amount??c.reported?.quoted,
       awaitingTime:!!c.awaitingTime,sharePrice:!!c.sharePrice,slot:c.slot||c.liveQuote?.slot||'',
-      expires:c.expires,proof:c.proof,prism:c.prism,floorStopped:!!c.floorStopped,
+      expires:c.expires,proof:c.proof,vendorPriceVerified:c.vendorPriceVerified,prism:c.prism,floorStopped:!!c.floorStopped,
       busy:!!c.controller,reason:eligibility(c,brief),
       turns:c.turns.map(({speaker,text,time,prism,translation,roman,translationError})=>({speaker,text,time,prism,translation,roman,translationError}))
     }))}
@@ -421,7 +454,7 @@ async function route(req,res) {
       voices:sarvam.BUILTIN_VOICES,
       phone:{
         missing,single:sarvam.setting('VOICE_DIAL_MODE')==='single',dialingAllowed,historyReady:history.ready,
-        contacts:voice.contacts(config),cooldown:Math.max(0,lastCampaign+600000-Date.now())
+        contacts:voice.contacts(config),cooldown:campaignWait()
       }
     })
   }
@@ -473,7 +506,7 @@ async function route(req,res) {
     const local=['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
     if (!hostOk || (!privateDashboard && !local) || req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin')
       throw Error('Start phone tests from the configured Munim dashboard.')
-    if (path==='/phone/check') return send(await preflight(requirePhone()))
+    if (path==='/phone/check') return send({...await preflight(requirePhone()),cooldown:campaignWait()})
   }
   if (path==='/transcribe') {
     if (!data.audio) throw Error('Please send a voice clip.')
@@ -481,13 +514,14 @@ async function route(req,res) {
     return send(await sarvam.transcribeRequest(data.audio,lang,data.mimeType))
   }
   if (path==='/brief') {
+    const today=todayIST()
     if (data.audio) {
       const lang=url.searchParams.get('lang')||'unknown'
-      return send(await sarvam.dictate(data.audio,todayIST(),lang,data.mimeType))
+      return send(review(await sarvam.dictate(data.audio,today,lang,data.mimeType),today))
     }
     const text=data.text
     if (typeof text!=='string'||!text.trim()||text.length>1000) throw Error('Keep the transcript under 1,000 characters.')
-    return send({text,fields:await sarvam.brief(text,todayIST())})
+    return send(review({text,language:data.language,fields:await sarvam.brief(text,today)},today))
   }
   if (path==='/document') {
     if (!data.file) throw Error('Upload a PDF or image of a past bill or quote.')
@@ -525,6 +559,7 @@ async function route(req,res) {
   }
   if (path==='/start') {
     return send(await start(data.brief,data.live===true,data.phone===true,data.approved===true,data.contacts,{
+      reviewId:data.reviewId,
       advisorModel:data.advisorModel,voiceId:data.voiceId,voiceSpeaker:data.voiceSpeaker,anchor:data.anchor,usedModels:data.usedModels,subtitleLang:data.subtitleLang
     }))
   }

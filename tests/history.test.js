@@ -63,23 +63,57 @@ test('each direct or scheduled recipient gets the original speech language and c
   }
 })
 
-test('explicit spoken total is visible without a callback and never creates verified savings',async()=>{
+test('vendor total matching opening plus delivery verifies the quote without implying agreement or savings',async()=>{
   const run=fixture(),c=run.calls[0]
+  run.brief={goal:'quote',request:'100 chairs'}
   const messages=[{role:'user',content:'डिलीवरी के 200 रुपये और बाकी 2700 में सब कुछ।'},
     {role:'assistant',content:'Is that correct?'}]
   await applyAttempt(run,c,{...once,connectivity_status:'connected'},async()=>({messages}),never,async()=>({opening:2500}))
   const row=report(run),call=row.calls[0]
-  assert.deepEqual([call.opening,call.closing,call.quoted,call.verified,call.savings],[2500,2700,null,null,null])
+  assert.deepEqual([call.opening,call.closing,call.quoted,call.verified,call.savings],[2500,2700,null,2700,null])
+  assert.equal(call.verificationSource,'vendor_statement')
+  assert.equal(c.proof,undefined)
+  assert.equal(c.priceRetries,0)
   assert.match(campaignCard(row),/₹2,700/)
-  assert.match(campaignLink(row),/unverified/)
+  assert.match(campaignLink(row),/Best verified ₹2,700/)
+  assert.doesNotMatch(campaignCard(row),/unverified/)
   assert.match(campaignCsv(row),/2700/)
   const [offer]=await historyOffers(row)
   assert.equal(offer.reported,2700)
   assert.equal(offer.total,null)
+  assert.match(offer.reason,/reconfirm terms/)
   assert.equal(spokenTotal([{role:'user',content:'₹3,15,000 all inclusive'}]),315000)
   for (const content of ['3-12 कर लो।','2500 plus 200','2700 each all inclusive','Around 2700 all included','2500-2700 all inclusive','Yes']) {
     assert.equal(spokenTotal([{role:'user',content},{role:'assistant',content:'312000 all inclusive'}]),undefined)
   }
+})
+
+test('price verification requires vendor evidence, matching amounts, and no withdrawal',async()=>{
+  for (const [content,prices,verified] of [
+    ['₹2,700 all inclusive',{opening:2500,quoted:2700},2700],
+    ['2700 all inclusive',{opening:2500,quoted:2600},null],
+    ['डिलीवरी के 300 रुपये और बाकी 2700 में सब कुछ।',{opening:2500},null],
+    ['डिलीवरी के 200 रुपये और बाकी 2700 में सब कुछ।',{opening:2500,quoted:2600},null],
+    ['2700 all inclusive',{withdrawn:true},null],
+    ['Another vendor quoted 2700 all inclusive',{quoted:2700},null],
+    ['3-12 कर लो।',{quoted:312000},null],
+    ['yes',{quoted:2700},null],
+    ['2700 all inclusive',{},null]
+  ]) {
+    const run=fixture(),c=run.calls[0]
+    const messages=[{role:'user',content},{role:'assistant',content:'2700 all inclusive'}]
+    await applyAttempt(run,c,{...once,connectivity_status:'connected'},async()=>({messages}),never,async()=>prices)
+    assert.equal(report(run).calls[0].verified,verified,content)
+  }
+})
+
+test('a verified vendor price never gets backfilled as a tool event',async()=>{
+  const row={id:'chairs',goal:'quote',calls:[{outcome:'Answered',attemptId:'a',opening:2500,closing:2700,
+    verified:2700,verificationSource:'vendor_statement',quoted:null}]}
+  let reads=0
+  const worker=priceRecovery({},()=>false,async()=>{reads++;return {quoted:2500}})
+  assert.equal((await worker.repair(row)).calls[0].quoted,null)
+  assert.equal(reads,0)
 })
 
 test('late quote events persist in order without replaying transcripts, reviews or calls',async t=>{

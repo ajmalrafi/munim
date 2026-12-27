@@ -6,6 +6,8 @@ Munim is a zero-dependency Node.js web app (installable PWA in 13 Indian languag
 
 ## Highlights
 
+Every phone campaign requires a Sarvam AI review. Voice input is reviewed after transcription. For typed input, select **Review with AI** when the request is ready. Check the vendor message, goal and private limits, then confirm dialing separately. Editing the request requires another review. Changing the goal or selecting additional contacts reuses the current review. Reviews expire after 30 minutes, at midnight in India or when the server restarts. Typed practice remains available without AI.
+
 - **Ask once, three goals:** Switch between **Bargain** (negotiate a lower total), **Quote** (collect comparable quotes without haggling), and **Availability** (stock, delivery, or capability checks only).
 - **Two contact modes in the UI:**
   - **Call vendors:** Outbound calling to up to 5 Indian mobile numbers via Sarvam Voice Agents (`single` direct-call mode or `campaign` cohort mode), with a consent checklist, setup verification, cooldown timer, and persistent campaign reports.
@@ -51,12 +53,12 @@ flowchart LR
 - **Private budget isolation:** `target` and `ceiling` stay server-side and are never included in the vendor-facing `job_scope`.
 - **Bounded bargaining:** Maximum 2 counter-offer rounds in whole-order INR. Stops immediately on firm prices, refusals, opt-outs (`opt_out`), withdrawals (`void`), or Prism hard-floor detection.
 - **Anonymous cross-vendor leverage:** Another vendor's quote is cited only when it is confirmed, unexpired, matches the requested slot, and the vendor explicitly allowed `share_price`.
-- **Verified vs. unverified pricing:** Post-call `Sarvam 105B` transcript audits must match live callback evidence. Unverified or trace-recovered prices are labeled clearly and excluded from savings totals.
+- **Verified vs. unverified pricing:** An explicit all-inclusive vendor statement can verify the price when the amounts match supporting evidence. Agreement and savings require a transcript audit matching the confirmed callback. Unverified or trace-only prices are labeled clearly and excluded from savings totals.
 - **Outbound safety gates:**
   - On Render (`RENDER=true` or `RENDER_EXTERNAL_HOSTNAME`), outbound calling is **disabled by default** until `VOICE_ENABLE_CALLS=true` is explicitly set.
   - Pre-dial checks verify both public callback routes without placing a call, enforce a 10-minute submission cooldown, require explicit consent confirmation, and write the initial campaign report before submitting calls.
   - Both `/voice/*` endpoints require either `Bearer <VOICE_TOOL_SECRET>` (32+ chars) or HMAC-signed relay headers (`X-Munim-Time`, `X-Munim-Signature`).
-- **Public demo access** Anyone can browse campaign reports, CSV exports, available transcripts and voice names. Indian mobile numbers in campaign data show only the last four subscriber digits. Check free text for other private details before sharing. On Render, sign in as munim with MUNIM_ADMIN_PASSWORD for calls, paid features and voice management.
+- **Public demo access** Anyone can browse campaign reports, CSV exports, available transcripts and voice names. Indian mobile numbers in campaign data show only the last four subscriber digits. Check free text for other private details before sharing. On Render, open `/signin` directly and sign in as munim with MUNIM_ADMIN_PASSWORD for calls, paid features and voice management.
 - **Minimal stored history:** Campaign reports persist recipient numbers, request details, limits, outcomes, and prices. Audio recordings, transcripts, and credentials are never stored in campaign history; conversations are fetched on demand from Sarvam Analytics.
 
 ## Quick Start

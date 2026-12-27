@@ -1,7 +1,7 @@
 import {initLanguage, originalText, t} from './i18n.js'
 import {capture} from './mic.js'
 import {mobileList,pickMobiles,maskMobiles} from './phone.js'
-import {typedRequest,requestBrief,needsBudgetReview,requestLanguage} from './request.js'
+import {typedRequest,requestBrief,needsBudgetReview} from './request.js'
 import {initHistory,initCampaignPicker,languageOptions,advisorOptions,adviceCard,translateLabel} from './history.js'
 
 const $ = s=>document.querySelector(s)
@@ -303,19 +303,17 @@ function goalName() {
 
 async function setup(config) {
   const guest=!!config.guest
-  $('#signIn').hidden=!guest
-  $('#signInAction').hidden=!guest
   demo=guest
   appConfigured = Boolean(config.configured)
   builtinVoices = Array.isArray(config.voices) && config.voices.length ? config.voices : DEFAULT_BUILTIN_VOICES
   $('#setup').hidden=false
   $('.voiceStage').hidden=false
   $('#dictate').disabled=!config.configured
-  if (!config.configured) $('#voiceHint').textContent=guest?'Sign in to use voice input, or type your request below.':'Set SARVAM_API_KEY and restart to enable voice input. You can still type below.'
+  if (!config.configured) $('#voiceHint').textContent=guest?'Type a sample request below. Recording is off in this demo.':'Set SARVAM_API_KEY and restart to enable voice input. You can still type below.'
   $('#sarvamOpts').hidden=!config.configured && !guest
   $('#settingsSetupHint').hidden=config.configured
   if (guest) {
-    $('#settingsSetupHint').textContent='Sign in to preview, create or manage voices.'
+    $('#settingsSetupHint').textContent='Browse available voices. Voice previews and editing are off in this demo.'
     loadSavedVoices({ silent: true })
   }
   renderVoiceDropdown()
@@ -344,7 +342,11 @@ async function setup(config) {
   }
   if (config.configured) {
     $('#retryBrief').hidden=false
-    $('#retryBrief').onclick=()=>task(()=>interpretNote(false),$('#retryBrief'))
+    $('#retryBrief').onclick=async()=>{
+      if (recording || micBusy || working) return
+      await task(()=>interpretNote(false),$('#retryBrief'))
+      if (inPhoneMode()) updateDial()
+    }
     $('#retryAudio').onclick=()=>task(()=>recognizeNote(),$('#retryAudio'))
     $('#chooseBill').onclick=()=>$('#billFile').click()
     $('#billFile').onchange=e=>{
@@ -440,27 +442,24 @@ async function setup(config) {
   const mode=$('#mode'), dial=$('#start'), agree=$('#consent')
   mode.value='phone'
   const inPhoneMode=()=>mode.value==='phone'
-  function updateGoal() {
+  const currentReview=()=>interpreted?.text===f.request.value.trim()?interpreted:null
+  function updateGoal(event) {
     $('#detectedGoal').hidden=true
+    if (event?.isTrusted && currentReview()?.reviewId) voiceStatus('Goal selected · '+goalName())
     const stock=f.goal.value==='availability'
     if (stock && billAnchor) resetBill()
     showRequest()
   }
   function currentBrief() {
-    const text=f.request.value.trim()
-    const local=typedRequest(text,config.today)
-    const fields=interpreted?.text===text ? interpreted.fields : local
-    const brief=requestBrief(fields,f.goal.value,billAnchor?.total)
-    brief.requestLanguage=requestLanguage(text,lastDetectedLang)
-    if (fields!==local && brief.goal!=='availability') {
-      if (local.ceiling) brief.ceiling=Math.min(local.ceiling,brief.ceiling||local.ceiling)
-      if (local.target && brief.goal==='bargain') brief.target=local.target
-    }
-    return brief
+    const fields=currentReview()?.fields??typedRequest(f.request.value.trim(),config.today)
+    return requestBrief(fields,f.goal.value,billAnchor?.total)
   }
   function showRequest() {
     const b=currentBrief()
-    $('#requestPreview').hidden=!f.request.value.trim()
+    const reviewed=!!currentReview()?.reviewId
+    $('#requestPreview').hidden=!f.request.value.trim() || (inPhoneMode() && !reviewed)
+    $('#previewHeading').textContent=reviewed?'AI-reviewed vendor request':'Vendor request'
+    $('#retryBrief').textContent=reviewed?'Review again with AI (uses credits)':'Review with AI (uses credits)'
     $('#budgetWarning').hidden=!needsBudgetReview(b)
     $('#vendorRequest').textContent=[b.request,b.locality,b.date,b.start && b.start+'-'+b.end+' IST'].filter(Boolean).join(' / ')
     $('#privateTerms').textContent=[b.target && t('Target {0}',price(b.target)),b.ceiling && t('Private limit {0}',price(b.ceiling))].filter(Boolean).join(' / ')
@@ -526,9 +525,10 @@ async function setup(config) {
     } catch(err) {return {selected:[],error:err.message}}
   }
   let verified=false
-  const loaded=Date.now()
-  const remaining=()=>Math.ceil((cooldown-(Date.now()-loaded))/60000)
+  let nextCampaign=Date.now()+(cooldown||0),waitTimer
   function updateDial() {
+    clearTimeout(waitTimer)
+    $('#campaignWait').hidden=true
     const {selected,error}=recipients()
     const n=selected.length
     tag.textContent=error?'Check number':n+' selected'
@@ -542,8 +542,21 @@ async function setup(config) {
       dial.textContent=historyReady?'Outbound calls disabled':'Set up campaign storage first'
       return
     }
-    dial.disabled=!!error || !verified || !n || !agree.checked || remaining()>0
-    dial.textContent=remaining()>0?'Cooldown · refresh in '+remaining()+' min':
+    if (!currentReview()?.reviewId) {
+      dial.disabled=!config.configured || !f.request.value.trim() || !!currentReview()?.fields.clarification?.trim()
+      dial.textContent=currentReview()?.fields.clarification?.trim()?'Clarify your request above':'Review with AI (uses credits)'
+      return
+    }
+    const seconds=Math.ceil((nextCampaign-Date.now())/1000)
+    if (seconds>0 && inPhoneMode()) {
+      dial.disabled=true
+      dial.textContent='Next campaign in '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
+      $('#campaignWait').hidden=false
+      waitTimer=setTimeout(updateDial,1000)
+      return
+    }
+    dial.disabled=!!error || !verified || !n || !agree.checked
+    dial.textContent=
       !n||error?'Enter a valid recipient':!verified?'Check setup above to continue':
       !agree.checked?'Confirm permission above':n===1?'Place 1 call':'Place '+n+' calls'
   }
@@ -552,7 +565,8 @@ async function setup(config) {
     updateDial()
     $('#phoneInfo').textContent=single?'Checking callbacks…':'Checking Sarvam campaign…'
     try {
-      await api('phone/check')
+      const check=await api('phone/check')
+      if (Number.isFinite(check.cooldown)) nextCampaign=Date.now()+check.cooldown
       if (!inPhoneMode()) return
       verified=true
       markSetupModel('voice-agents')
@@ -572,7 +586,10 @@ async function setup(config) {
     }
   }
   mode.onchange=()=>{
+    clearTimeout(waitTimer)
+    $('#campaignWait').hidden=true
     const phone=inPhoneMode()
+    showRequest()
     numbers.hidden=numbers.disabled=!phone
     verified=false
     agree.checked=false
@@ -580,11 +597,11 @@ async function setup(config) {
     setStatus('')
     if (guest) {
       dial.hidden=dial.disabled=true
-      $('#hint').textContent='Sign in to start a negotiation.'
+      $('#hint').textContent='Open Campaigns to explore past negotiations, conversations and prices.'
       return
     }
     if (phone) {
-      $('#hint').textContent=historyReady?'Calls use Sarvam credits. Campaign history saves recipient numbers, outcomes and prices.':'Set SUPABASE_URL and SUPABASE_SECRET_KEY on the server to save campaign history.'
+      $('#hint').textContent=historyReady?'AI review and calls use credits. Review the goal and vendor message before confirming. Campaign history saves numbers, outcomes and prices.':'Set SUPABASE_URL and SUPABASE_SECRET_KEY on the server to save campaign history.'
       $('#phoneInfo').textContent=missing.length?'Set in .env and restart: '+missing.join(', '):single?'Ready for a callback check.':'Ready for a read-only campaign check.'
       $('#checkCampaign').disabled=!!missing.length
       updateDial()
@@ -598,13 +615,21 @@ async function setup(config) {
   $('#brief').onsubmit=async e=>{
     e.preventDefault()
     if (guest || recording||working||micBusy) return
-    if (pendingNote) return notice('Interpret the transcript or edit the vendor request before starting.')
     if (!f.request.value.trim()) {
       $('#requestError').hidden=false
       f.request.setAttribute('aria-invalid','true')
       f.request.focus()
       return
     }
+    if (inPhoneMode() && !currentReview()?.reviewId) {
+      if (!config.configured) return notice('Connect Sarvam to review the request before calling.')
+      if (currentReview()?.fields.clarification?.trim()) return f.request.focus()
+      await task(()=>interpretNote(false),dial)
+      if (inPhoneMode()) updateDial()
+      if (currentReview()?.reviewId) $('#requestPreview').scrollIntoView({block:'center'})
+      return
+    }
+    if (pendingNote) return notice('Review the transcript or edit your request before starting.')
     const brief=currentBrief()
     if (needsBudgetReview(brief)) {
       f.request.focus()
@@ -628,6 +653,7 @@ async function setup(config) {
       const voice=voicePayload()
       const {owner}=await api('start',{
         brief,
+        reviewId:phone?currentReview()?.reviewId:undefined,
         live:phone,
         phone,
         approved:phone,
@@ -880,9 +906,10 @@ function customer() {
     ${best?`<div class="saving"><strong>${price(best.total)} · ${escape(best.name)}</strong>
        <span>${change>=0?priceChange(change)+' negotiated off opening':priceChange(-change)+' above opening'}</span>
        ${eligible.length>1?`<span>${baseline>=best.total?priceChange(baseline-best.total)+' below':priceChange(best.total-baseline)+' above'} best opening</span>`:''}</div>`:
+       calls.some(c=>c.vendorPriceVerified)?'<p>Vendor prices are verified. Reconfirm terms before ordering.</p>':
        '<p>No comparable quotes yet. Vendors must confirm the full price and requested terms.</p>'}
     ${[...eligible,...calls.filter(c=>c.reason)].map((c,i)=>`<div class="quote">
-      <strong>${c.reason?'':(i+1)+'. '}${escape(c.name)}</strong><b>${state.phone && c.total && !c.receipt?.finalQuote?price(c.total)+' · unverified':c.proof!=null?price(c.total):'—'}</b>
+      <strong>${c.reason?'':(i+1)+'. '}${escape(c.name)}</strong><b>${c.vendorPriceVerified?price(c.total)+' · verified quote':state.phone && c.total && !c.receipt?.finalQuote?price(c.total)+' · unverified':c.proof!=null?price(c.total):'—'}</b>
       <small>${escape(c.reason||'Valid until '+at(c.expires)+' IST')}${c.receipt?.earliestSlot?' · '+escape(c.receipt.earliestSlot):''}</small>
       ${c.proof!=null && c.turns[c.proof]?`<button data-action="proof" data-id="${c.id}">Text proof</button>`:''}
       ${canBook && !c.reason?`<button class="primary" data-action="book" data-id="${c.id}" data-revision="${c.proof}">Confirm booking</button>`:''}</div>`).join('')}
@@ -981,6 +1008,7 @@ function voiceStatus(message) {
 }
 
 function invalidateNote(message) {
+  interpreted=null
   $('#detectedGoal').hidden=true
   pendingNote=true
   voiceStatus(message)
@@ -997,24 +1025,31 @@ async function interpretNote(fromVoice=true) {
   f.request.readOnly=true
   try {
     const before=new FormData(form)
-    const {fields}=await api('brief',{text})
+    const {fields,reviewId}=await api('brief',{text,language:lastDetectedLang})
     const now=new FormData(form)
     if ([...before.keys()].some(key=>now.get(key)!==before.get(key))) {
       throw Error('Your form changed. Review your edits before interpreting again.')
     }
     markSetupModel('sarvam-105b')
+    if (!reviewId) {
+      interpreted={text,fields,reviewId:null}
+      voiceStatus(fields.clarification?.trim() || 'Review the request again before calling.')
+      form.dispatchEvent(new Event('input',{bubbles:true}))
+      f.request.focus()
+      return
+    }
     if (!fields.request?.trim()) throw Error('Please include the product or service you need.')
     const goal=Array.from(f.goal).find(radio=>radio.value===fields.goal)
     if (!goal) throw Error('Choose a goal for your request.')
     if (fromVoice && billAnchor) resetBill()
-    interpreted={text,fields}
+    interpreted={text,fields,reviewId}
     goal.checked=true
     goal.dispatchEvent(new Event('change'))
-    $('#detectedGoal').hidden=!fromVoice
+    $('#detectedGoal').hidden=false
     pendingNote=false
     form.dispatchEvent(new Event('input',{bubbles:true}))
     const langTag=fromVoice && lastDetectedLang && lastDetectedLang!=='unknown' ? ` (${lastDetectedLang})` : ''
-    voiceStatus(fields.clarification || `Ready to start${langTag} · ${goalName()}`)
+    voiceStatus(fields.clarification?.trim() || `AI review complete${langTag} · ${goalName()}`)
   } catch (err) {
     voiceStatus('Review your request or try interpreting it again.')
     throw err

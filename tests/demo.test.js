@@ -41,6 +41,12 @@ test('public demo shows masked campaign data and saved voice names',async t=>{
   const server=createServer().listen(0,'127.0.0.1')
   t.after(()=>server.close())
   await once(server,'listening')
+  const home=await localFetch('http://127.0.0.1:'+server.address().port+'/')
+  assert.equal(home.status,200)
+  const html=await home.text()
+  assert.doesNotMatch(html,/href="\/signin"|id="signIn(?:Action)?"/)
+  assert.match(html,/id="historyButton"/)
+  assert.match(html,/id="voiceOutput"/)
   async function post(path,data={}) {
     const res=await localFetch('http://127.0.0.1:'+server.address().port+'/'+path,{
       method:'POST',headers:{'X-Munim':'browser','Content-Type':'application/json'},body:JSON.stringify(data)

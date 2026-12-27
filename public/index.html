@@ -22,7 +22,6 @@
     <button id="historyButton" type="button" aria-haspopup="dialog" aria-label="Campaign history">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5M12 7v5l3 2"/></svg><span>Campaigns</span>
     </button>
-    <a href="/signin" id="signIn" class="button primary" hidden>Sign in</a>
     <button id="guideButton" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 5 2.2c-1 1-2 1-2 3M12 17h.01"/></svg><span>How it works</span></button>
     <a id="settingsLink" href="#settings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>Settings</span></a>
     <label class="languageChoice">
@@ -35,7 +34,7 @@
   <form method="dialog"><button aria-label="Close">×</button></form>
   <h2 id="guideTitle">How it works</h2>
   <ol>
-    <li><strong>Your request</strong><p>Speak to detect the goal automatically, or type your request and choose a goal.</p></li>
+    <li><strong>Your request</strong><p>Speak or type your request. AI detects the goal and prepares the vendor message. Review both before calling.</p></li>
     <li><strong>Call vendors</strong><p>Add up to five numbers, review the request and confirm permission before dialing.</p></li>
     <li><strong>Practice negotiation</strong><p>Practice with manual replies. No calls are placed.</p></li>
     <li><strong>Quote comparison</strong><p>Include a date and time window in your request to enable booking in vendor rooms.</p><p>A booking needs separate approval from the vendor.</p></li>
@@ -122,9 +121,9 @@
         <textarea id="request" name="request" dir="auto" maxlength="1000" rows="4" placeholder="e.g. Ask wholesalers for a quote on 50 teak chairs, including GST and delivery to Pune." aria-describedby="requestError requestHelp"></textarea>
         <small id="requestError" role="alert" hidden>Speak your request or type it first.</small>
         <small id="requestHelp">Include location, timing and budget here. Example: 100 samosas in Pune, tomorrow 10:00-13:00, budget 1000-2000. Leave timing out if flexible.</small>
-        <button type="button" class="link" id="retryBrief" hidden>Interpret with AI (uses credits)</button>
+        <button type="button" class="link" id="retryBrief" hidden>Review with AI (uses credits)</button>
         <div id="requestPreview" role="status" hidden>
-          <strong>Vendor request</strong>
+          <strong id="previewHeading">Vendor request</strong>
           <p dir="auto" data-user-text id="vendorRequest"></p>
           <small id="privateTerms" data-user-text></small>
           <small id="budgetWarning" hidden>Check the price in the vendor request. Write a private limit as “budget 2000” or use AI interpretation before continuing.</small>
@@ -143,7 +142,7 @@
           <small id="recipientError" role="status"></small>
         </fieldset>
         <fieldset class="goals">
-          <legend>Goal <small id="detectedGoal" hidden>Detected from voice</small></legend>
+          <legend>Goal <small id="detectedGoal" hidden>Detected by AI</small></legend>
           <div>
             <label><input type="radio" name="goal" value="bargain" checked><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l7 7 4-4 7 8m0-7v7h-7"/></svg>Bargain</label>
             <label><input type="radio" name="goal" value="quote"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h4"/></svg>Quote</label>
@@ -249,7 +248,7 @@
       </section>
       <div class="panel submitPanel">
         <small id="hint"></small>
-        <a id="signInAction" class="button primary wide" href="/signin" hidden>Sign in to continue</a>
+        <small id="campaignWait" hidden>Munim waits 10 minutes between campaigns to help prevent duplicate paid calls. The button updates automatically.</small>
         <div id="phoneSetup" hidden>
           <div id="phoneInfo" role="status"></div>
           <button type="button" id="checkCampaign">Check campaign</button>

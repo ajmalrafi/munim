@@ -234,6 +234,35 @@ export function spokenTotal(messages) {
   if (value>0 && value<=maxPrice) return value
 }
 
+// Verify what was offered, independently of whether the vendor agreed to
+// the readback and validity period. Never set proof, permission or savings.
+function verifyVendorPrice(c) {
+  const q=c.liveQuote
+  const total=c.closing
+  c.vendorPriceVerified=false
+  if (!total || c.mismatch || c.reported?.withdrawn || ['void','opt_out'].includes(q?.phase) ||
+      q?.interaction && q.interaction!==c.interaction) return
+  const opening=q?.opening??c.reported?.opening
+  const recorded=q?.amount??c.reported?.quoted
+  if (recorded!=null && recorded!==total) return
+  const last=c.turns.findLast(t=>t.speaker===c.name)?.text
+  if (!last) return
+  const text=last.trim().replace(/(\d),(?=\d)/g,'$1')
+  // Match a complete statement, not a conditional, another supplier's
+  // price, a unit rate, or a choice of totals ending with the same words.
+  const fee=text.match(/^(?:डिलीवरी|डिलिवरी|delivery)(?: के| is)?\s*₹?(\d+)\s*(?:रुपये|रुपए|rupees)?[,। ]*(?:और|and)?\s*(?:बाकी|total)?\s*₹?(\d+)\s*(?:में|मे|with)?\s*(?:सब कुछ|सब शामिल|everything included|all inclusive)[.!। ]*$/i)
+  if (fee) {
+    c.vendorPriceVerified=Number(fee[2])===total && opening>0 && opening+Number(fee[1])===total
+  } else {
+    const direct=/^(?:(?:total|final|कुल)\s+)?(?:₹|rs\.?|inr)?\s*\d+\s*(?:rupees|रुपये|रुपए)?\s*(?:में|मे|with)?\s*(?:सब कुछ|सब शामिल|all[ -]inclusive|everything included|all included)[.!। ]*$/i
+    c.vendorPriceVerified=direct.test(text) && (recorded??opening)===total
+  }
+  if (c.vendorPriceVerified) {
+    c.priceRetries=0
+    c.reason='Verified vendor quote · agreement not confirmed'
+  }
+}
+
 // A trace records what the agent tried to submit, even if Munim returned
 // stop. Never replay it as a callback or use it to establish an agreement.
 export function tracePrices(trace,id) {
@@ -265,9 +294,17 @@ async function recoverLivePrices(c,loadPrices) {
   c.priceRetries=(c.priceRetries??5)-1
   try {
     const prices=await loadPrices(c.interaction)
+    if (prices.withdrawn) {
+      c.reported=prices
+      c.closing=null
+      c.priceRetries=0
+      c.reason='Withdrawn'
+      return
+    }
     if (prices.opening || prices.quoted) {
       c.reported={...c.reported,...prices}
       if (c.stage==='closed' && !c.liveQuote?.amount) c.reason='Recorded by agent · unverified'
+      if (c.stage==='closed') verifyVendorPrice(c)
     }
     if ((c.liveQuote?.opening || c.reported?.opening) && (c.liveQuote?.amount || c.reported?.quoted)) c.priceRetries=0
   } catch { /* Keep the existing amounts until the next sync. */ }
@@ -282,6 +319,7 @@ export async function applyAttempt(run,c,a,loadTranscript,analyze=review,loadPri
   if (c.interaction && c.interaction!==a.interaction_id) {
     delete c.reported
     delete c.closing
+    delete c.vendorPriceVerified
     delete c.priceRetries
     delete c.interaction
   }
@@ -303,7 +341,10 @@ export async function applyAttempt(run,c,a,loadTranscript,analyze=review,loadPri
   c.interaction=a.interaction_id
   const needsPrices=run.brief.goal!=='availability' && c.liveQuote?.phase!=='confirmed'
   let messages
-  try { messages=(await loadTranscript(c.interaction)).messages } catch { /* The trace may already be ready. */ }
+  try {
+    const transcript=await loadTranscript(c.interaction)
+    if (!transcript.interaction_id || transcript.interaction_id===c.interaction) messages=transcript.messages
+  } catch { /* The trace may already be ready. */ }
   if (!messages?.length) {
     if (needsPrices && c.priceRetries!==0) await recoverLivePrices(c,loadPrices)
     c.progress='Waiting for transcript'
@@ -324,6 +365,9 @@ export async function applyAttempt(run,c,a,loadTranscript,analyze=review,loadPri
     // A spoken readback cannot replace missing tool evidence. Avoid billing
     // the customer for an AI review which cannot make this quote eligible.
     if (c.priceRetries!==0) await recoverLivePrices(c,loadPrices)
+    if (c.reported?.withdrawn) return endCall(c,'Withdrawn')
+    verifyVendorPrice(c)
+    if (c.vendorPriceVerified) return endCall(c,c.reason)
     return endCall(c,c.liveQuote?.phase==='over_limit'?'Above your limit':
       c.closing?'Spoken total · unverified':c.reported?.quoted || c.reported?.opening?'Recorded by agent · unverified':
       c.liveQuote?'No verified agreement':'No quote recorded. Review the conversation.')
@@ -353,7 +397,11 @@ function analytics(config) {
 }
 
 async function readPrices(get,id) {
-  return tracePrices(await get('traces/'+encodeURIComponent(id)),id)
+  const trace=await get('traces/'+encodeURIComponent(id))
+  if (trace?.interaction_id===id && trace.turns?.some(t=>t.events?.some(e=>
+    e.event_type==='ServerToolEvent.record_quote' && ['void','opt_out'].includes(e.input?.args?.event))))
+    return {withdrawn:true}
+  return tracePrices(trace,id)
 }
 
 // Only look up an attempt belonging to a stored campaign. Never take a
@@ -398,12 +446,13 @@ export async function historyOffers(row) {
   const offers=row.calls.map((call,index)=>{
     const {opening}=call
     const reported=call.verified??call.closing??call.quoted
-    const eligible=call.outcome==='Answered' && call.verified>0 && (!row.ceiling || call.verified<=row.ceiling)
+    const priceOnly=call.verificationSource==='vendor_statement'
+    const eligible=!priceOnly && call.outcome==='Answered' && call.verified>0 && (!row.ceiling || call.verified<=row.ceiling)
     return {
       name:'Vendor '+String.fromCharCode(65+index),stage:call.outcome,
       opening,reported,total:eligible?call.verified:null,slot:call.slot,
       receipt:{hiddenChargesCaught:call.fees||[]},
-      reason:eligible?'':call.outcome!=='Answered'?call.outcome:call.verified?'Above your limit':'Unverified offer'
+      reason:eligible?'':call.outcome!=='Answered'?call.outcome:priceOnly?'Verified quote, reconfirm terms':call.verified?'Above your limit':'Unverified offer'
     }
   })
   if (!offers.some(o=>o.total || o.reported || o.opening)) throw Error('No recorded prices to analyse in this campaign.')
