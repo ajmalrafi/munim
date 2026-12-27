@@ -67,13 +67,25 @@ function counter(run,call,now) {
   return target && target<q.amount ? answer('ask_target',q.revision,target) : answer('ask_best',q.revision)
 }
 
+// Connectors can serialize primitive JSON fields as text. Never infer a
+// missing binding, revision, amount or consent flag.
+function normalizeFields(input) {
+  if (!input || typeof input!=='object' || Array.isArray(input)) return input
+  const fields={...input}
+  if (typeof fields.revision==='string' && /^[0-7]$/.test(fields.revision))
+    fields.revision=Number(fields.revision)
+  if (typeof fields.amount_inr==='string' && /^(?:0|[1-9]\d{0,8})$/.test(fields.amount_inr))
+    fields.amount_inr=Number(fields.amount_inr)
+  for (const key of ['firm','share_price']) {
+    if (fields[key]==='true' || fields[key]==='false') fields[key]=fields[key]==='true'
+  }
+  return fields
+}
+
 // A revision identifies a particular vendor reply. An identical delivery returns
 // the original decision. A counter lookup reserves at most one question per revision.
 export function handleTool(name,input,now=Date.now()) {
-  // Hosted agent variables can arrive as strings. Only canonical revisions
-  // are accepted. Keep all binding, ordering and duplicate checks below.
-  if (typeof input?.revision==='string' && /^[0-7]$/.test(input.revision))
-    input={...input,revision:Number(input.revision)}
+  input=normalizeFields(input)
   const entry=attempts.get(input?.dial_ref)
   const result=applyTool(entry,name,input,now)
   if (entry?.run.capture && entry.call.liveQuote) void entry.run.capture()

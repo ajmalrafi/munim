@@ -563,13 +563,13 @@ function supportedGoal(text, predicted, range) {
   // Quantity words like "kitna", "कितनी" and "how much stock" alone carry no pricing intent.
   if (stockOnly.test(text) || /صرف\s*(?:دستیابی|اسٹاک)|(?:قیمت|دام|ریٹ)\s*(?:مت|نہ)\s*پوچھ|\bsirf (?:stock|availability)\b/i.test(text)) return 'availability'
   if (fixed.test(text) || /(?:مول\s*بھاؤ|بھاؤ تاؤ|بارگین)\s*(?:مت|نہ)|\b(?:bargain|mol bhaav) mat\b/i.test(text)) return 'quote'
-  if (/\b(?:quote only|only (?:a )?quote|just (?:a )?quote)\b/i.test(text)) return 'quote'
+  if (/\b(?:(?:quotes?|quotations?|prices?|rates?) only|(?:only|just) (?:(?:get|check|ask for|find out|collect) )?(?:a |the )?(?:quotes?|quotations?|prices?|rates?))\b|(?:सिर्फ|केवल|बस)\s*(?:कीमत|रेट|भाव|दाम|कोटेशन)/i.test(text)) return 'quote'
   if (/\b(?:get|secure|negotiate|ask for) (?:me )?(?:the |their )?(?:best|lowest)(?: possible)? (?:price|rate|deal)\b/i.test(text)) return 'bargain'
   if (negotiate.test(text) || /مول\s*بھاؤ|بھاؤ تاؤ|بارگین|(?:ریٹ|قیمت|دام)\s*کم\s*کر/.test(text)) return 'bargain'
   if (/صرف\s*(?:قیمت|دام|ریٹ|کوٹیشن)|\bsirf (?:daam|rate|price|quote)\b/i.test(text)) return 'quote'
   if (range?.low && predicted!=='availability' && /\b(?:desired range|target range|ceiling|highest you can go)\b/i.test(text)) return 'bargain'
   if (/\b(?:quot(?:e|es|ation|ations)|pricing|price|rates?|cost|estimate|kitna\s+(?:paisa|padega|lagega|rupay|rupees)|daam|bhav|bhaav|how much(?!\s+(?:stock|inventory|material|quantity|time|lead time|capacity|space)\b))\b|कीमत|मूल्य|दाम|कितन[ाेी]\s*(?:रुप|पैस|पड़े|लगे|चार्ज|महँग|कीमत|दाम)|रेट|कोटेशन|भाव/i.test(text))
-    return predicted==='bargain' && !/\bquot(?:e|ation)s?\b|कोटेशन/i.test(text) ? 'bargain' : 'quote'
+    return 'bargain'
   return predicted
 }
 
@@ -612,9 +612,9 @@ function buyerBudget(text) {
 export async function brief(text,today) {
   const result=await extract(`You turn a buyer's spoken request into an enquiry for suppliers. Read English, Hindi, Hinglish and other Indian languages in their native script or transliteration. Today in India: ${today}.
     Decide the purpose from the speaker's verbs, not the merchandise:
-    "Ask wholesalers for quotations for fifty chairs" => quote. "क्या दुकान में ये मॉडल है? दाम मत पूछना" => availability.
-    "थोड़ा रेट कम करवा दो" => bargain. "Find suppliers and check their price and stock" => quote.
-    Obtain a price or supplier quotation = quote, even if sourcing or availability is also mentioned. Check stock, capability or sourcing alone = availability. Bargain when asked to negotiate or get the best possible price. Respect requests to collect only a quote.
+    "Ask wholesalers for quotations for fifty chairs" => bargain. "क्या दुकान में ये मॉडल है? दाम मत पूछना" => availability.
+    "थोड़ा रेट कम करवा दो" => bargain. "Find suppliers and check their price and stock" => bargain.
+    Default to bargain when asked for a price or rate. Choose quote only if the buyer explicitly requests a quote alone or forbids bargaining. Check stock, capability or sourcing alone = availability.
     If bargaining is requested with a whole-order desired range, the lower end is the target and the upper end is the private ceiling. A separately stated hard maximum must never be exceeded. Quote-only and stock-only instructions take precedence over a budget.
     Set persona to polite for a gentle approach, desi_uncle for a direct skeptical approach, otherwise balanced.
     Write request in simple English for the vendor. Keep original item, exact count, specifications, brands, terms, MOQ, delivery and requested inclusions. No AC or service defaults.

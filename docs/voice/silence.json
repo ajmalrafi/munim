@@ -1,0 +1,14 @@
+{
+  "enabled": true,
+  "end_call_after_nudges": true,
+  "nudges": [
+    {
+      "timeout_seconds": 8,
+      "message": "I couldn't hear your reply. Could you please repeat it?"
+    },
+    {
+      "timeout_seconds": 10,
+      "message": "I still can't hear you, so I'll end the call here. Thank you for your time. Goodbye."
+    }
+  ]
+}

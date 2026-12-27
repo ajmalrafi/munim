@@ -1,7 +1,7 @@
 import {initLanguage, originalText, t} from './i18n.js'
 import {capture} from './mic.js'
 import {mobileList,pickMobiles,maskMobiles} from './phone.js'
-import {typedRequest,requestBrief,needsBudgetReview} from './request.js'
+import {typedRequest,requestBrief,needsBudgetReview,requestLanguage} from './request.js'
 import {initHistory,initCampaignPicker,languageOptions,advisorOptions,adviceCard,translateLabel} from './history.js'
 
 const $ = s=>document.querySelector(s)
@@ -428,6 +428,7 @@ async function setup(config) {
     $('#requestError').hidden=true
   }
   f.request.oninput=()=>{
+    lastDetectedLang=''
     interpreted=null
     voiceStatus('')
     $('#engineBadge').hidden=true
@@ -450,6 +451,7 @@ async function setup(config) {
     const local=typedRequest(text,config.today)
     const fields=interpreted?.text===text ? interpreted.fields : local
     const brief=requestBrief(fields,f.goal.value,billAnchor?.total)
+    brief.requestLanguage=requestLanguage(text,lastDetectedLang)
     if (fields!==local && brief.goal!=='availability') {
       if (local.ceiling) brief.ceiling=Math.min(local.ceiling,brief.ceiling||local.ceiling)
       if (local.target && brief.goal==='bargain') brief.target=local.target

@@ -3,6 +3,7 @@ import {setting,review} from './models.js'
 import {agentScope,endCall,maxPrice} from '../quotes/policy.js'
 import {reconcile} from '../quotes/receipt.js'
 import {indianMobile} from '../../public/phone.js'
+import {greeting} from './greetings.js'
 
 const roster=new Map()
 function contact(number) {
@@ -133,7 +134,9 @@ export async function check(config,signal=AbortSignal.timeout(10000)) {
 }
 
 function variables(run,c) {
-  return {job_scope:agentScope(run.brief),dial_ref:c.remoteId}
+  const pricing=run.brief.goal==='availability'?'':' Log each all-inclusive total before readback. Only an explicit refusal or fixed price means firm. Wait for a reply. Silence never confirms a price. On stop, close politely without committing.'
+  const flow=pricing+' Thank the vendor before ending.'
+  return {job_scope:agentScope(run.brief)+flow,dial_ref:c.remoteId}
 }
 
 export async function launch(run,config) {
@@ -147,7 +150,7 @@ export async function launch(run,config) {
           app_id:config.app,app_version:config.version,app_type:'agent',
           connection_config:{connection_id:config.connection,agent_phone_number:config.caller},
           agent_variables:variables(run,c),
-          app_overrides:{initial_bot_message:"Hello, I'm Munim, a customer's AI assistant. I have a short enquiry. The customer may listen to the recording. May I proceed and record?"}
+          app_overrides:greeting(run.brief)
         },
         user_config:{user_phone_number:numbers[c.id]}
       }
@@ -167,7 +170,7 @@ export async function launch(run,config) {
   }
   const users=run.calls.map(c=>{
     return {user_identifier:c.remoteId,user_phone_number:numbers[c.id],
-      app_variables:variables(run,c)}
+      app_variables:variables(run,c),app_overrides:greeting(run.brief)}
   })
   // A submission timeout may have queued calls. Never resubmit automatically.
   const path=campaignPath(config)+'/cohorts/stream'
@@ -214,6 +217,21 @@ function recordAttempt(c,a) {
 function conversation(messages,vendor) {
   return messages.filter(t=>['assistant','user'].includes(t.role) && typeof t.content==='string')
     .map(t=>({speaker:t.role==='user'?vendor:'Munim',text:t.content}))
+}
+
+// Keep transcript evidence separate from tool events. Only an explicit total
+// in the vendor's own words qualifies, never a counter or an AI readback.
+export function spokenTotal(messages) {
+  const text=messages.filter(m=>m.role==='user').at(-1)?.content
+  if (typeof text!=='string' || /[?%]|\d\s*[-–/]\s*\d|\b(?:per|each|plus|extra|excluding|around|maybe|approx|if|not|or|to)\b|अलग|नहीं|अतिरिक्त|लगभग|अगर|प्रति| या /i.test(text)) return
+  const amount='(?:₹|rs\\.?|inr)?\\s*(\\d[\\d,]*)(?:\\s*(?:rupees|रुपये|रुपए|रुपएँ))?'
+  const all='(?:all[ -]inclusive|everything included|including everything|all included|सब कुछ|सब शामिल|सब मिलाकर|सब मिलाके)'
+  const before=new RegExp('(?:^|\\s)'+amount+'\\s*(?:में|मे|with)?\\s*'+all+'[.!। ]*$','i')
+  const after=new RegExp(all+'\\s*(?:is|है|करके|मिलाकर|:)?\\s*'+amount+'\\s*(?:है|होंगे)?[.!। ]*$','i')
+  const match=text.match(before)||text.match(after)
+  if (!match || !/^(?:\d+|\d{1,3}(?:,\d{2})*,\d{3}|\d{1,3}(?:,\d{3})+)$/.test(match[1])) return
+  const value=Number(match[1].replaceAll(',',''))
+  if (value>0 && value<=maxPrice) return value
 }
 
 // A trace records what the agent tried to submit, even if Munim returned
@@ -263,6 +281,7 @@ export async function applyAttempt(run,c,a,loadTranscript,analyze=review,loadPri
   const item=recordAttempt(c,a)
   if (c.interaction && c.interaction!==a.interaction_id) {
     delete c.reported
+    delete c.closing
     delete c.priceRetries
     delete c.interaction
   }
@@ -301,11 +320,12 @@ export async function applyAttempt(run,c,a,loadTranscript,analyze=review,loadPri
   c.finished=Date.parse(/Z|[+-]\d\d:\d\d$/.test(a.end_datetime)?a.end_datetime:a.end_datetime+'Z')
   if (!Number.isFinite(c.finished)) return endCall(c,'Unknown call time')
   if (needsPrices) {
+    if (!['void','opt_out'].includes(c.liveQuote?.phase)) c.closing=spokenTotal(messages)
     // A spoken readback cannot replace missing tool evidence. Avoid billing
     // the customer for an AI review which cannot make this quote eligible.
     if (c.priceRetries!==0) await recoverLivePrices(c,loadPrices)
     return endCall(c,c.liveQuote?.phase==='over_limit'?'Above your limit':
-      c.reported?.quoted || c.reported?.opening?'Recorded by agent · unverified':
+      c.closing?'Spoken total · unverified':c.reported?.quoted || c.reported?.opening?'Recorded by agent · unverified':
       c.liveQuote?'No verified agreement':'No quote recorded. Review the conversation.')
   }
   c.priceRetries=0
@@ -370,13 +390,14 @@ export async function historyConversation(row,index) {
   const transcript=await get('transcripts/'+encodeURIComponent(id))
   if (transcript.interaction_id!==id || !transcript.messages?.length) throw Error('Transcript unavailable. Try again later.')
   const turns=conversation(transcript.messages,'Vendor')
-  const {opening,quoted,detail}=row.calls[index]
-  return {turns,prices:{opening,quoted,detail}}
+  const {opening,quoted,closing,detail}=row.calls[index]
+  return {turns,prices:{opening,quoted,closing,detail}}
 }
 
 export async function historyOffers(row) {
   const offers=row.calls.map((call,index)=>{
-    const {opening,quoted:reported}=call
+    const {opening}=call
+    const reported=call.verified??call.closing??call.quoted
     const eligible=call.outcome==='Answered' && call.verified>0 && (!row.ceiling || call.verified<=row.ceiling)
     return {
       name:'Vendor '+String.fromCharCode(65+index),stage:call.outcome,

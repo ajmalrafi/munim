@@ -75,6 +75,22 @@ test('hosted string revision advances only for canonical values on the registere
   assert.equal(handleTool('get_lowest_live_quote',{...a.args,revision:'2'}).action,'ask_best')
 })
 
+test('text connector fields keep exact amounts, explicit consent, binding and revision checks',t=>{
+  const [vendor]=fixture(t,0,{goal:'bargain'})
+  const opening={...vendor.args,revision:'0',event:'opening',amount_inr:'2500',slot_ist:'',firm:'false',share_price:'false'}
+  const record=patch=>handleTool('record_quote',{...opening,...patch})
+  for (const bad of [{interaction_id:''},{dial_ref:''},{revision:''},{amount_inr:'2,500'},{amount_inr:'2.5e3'},
+    {firm:'no'},{share_price:'yes'},{share_price:'true'},{amount_inr:'02500'},{slot_ist:null}])
+    assert.equal(record(bad).action,'stop')
+  assert.equal(record({}).action,'probe')
+  const total={revision:'1',event:'all_in',amount_inr:'2700'}
+  assert.equal(record(total).action,'compare')
+  assert.equal(handleTool('get_lowest_live_quote',{...vendor.args,revision:'2'}).action,'ask_best')
+  assert.equal(record({...total,revision:'2',amount_inr:'2500',firm:'true'}).action,'readback')
+  assert.equal(record({revision:'3',event:'confirmed',firm:'true'}).action,'finish')
+  assert.equal(vendor.c.liveQuote.permitted,false)
+})
+
 test('wrong interaction, stale tool output, late tool call, out of window and duplicate delivery',t=>{
   const [a]=fixture(t,0)
   const request={...a.args,event:'opening',amount_inr:1250,slot_ist:'',firm:false,share_price:false}

@@ -83,6 +83,10 @@ test('speech to registered single call, counter and ceiling with no live service
     ['Get the best price for 100 samosas without bargaining','quote',0,0],
     ['Sirf stock check karo','availability',0,0],
     ['Rate poochna, bargain mat karna','quote',0,0],
+    ['I need 100 chairs for a walima. Please find out the rate.','bargain',0,0],
+    ['सिर्फ रेट पूछो','quote',0,0],
+    ['सौ कुर्सियों का रेट पता करो','bargain',0,0],
+    ['Just check the price for 100 chairs','quote',0,0],
     ['Negotiate for 100 samosas. Budget 1000 to 2500. Hard cap 2000.','bargain',1000,2000],
     ['100 समोसे, मोलभाव करना, बजट 1000 से 2000','bargain',1000,2000],
     ['Quote only for 100 samosas. Desired range 1000 to 2000.','quote',0,2000],
@@ -101,7 +105,7 @@ test('speech to registered single call, counter and ceiling with no live service
   const {contacts,missing}=await cfg()
   assert.deepEqual(contacts,[])
   assert.deepEqual(missing,[])
-  const payload={phone:true,live:true,approved:true,brief:fields,contacts:[{number:'90000 00000'}]}
+  const payload={phone:true,live:true,approved:true,brief:{...fields,requestLanguage:'hi-IN'},contacts:[{number:'90000 00000'}]}
   assert.match((await post('/start',{...payload,contacts:[]})).error,/recipients/)
   assert.match((await post('/start',{...payload,contacts:[{number:'123'}]})).error,/valid Indian/)
   assert.match((await post('/start',{...payload,approved:false})).error,/consent/)
@@ -121,6 +125,8 @@ test('speech to registered single call, counter and ceiling with no live service
   assert.deepEqual((await cfg()).contacts,[])
   assert.doesNotMatch(scope,/9000000000/)
   assert.equal(request.app_config.app_version,2)
+  assert.equal(request.app_config.app_overrides.initial_language_name,'Hindi')
+  assert.match(request.app_config.app_overrides.initial_bot_message,/नमस्ते.*रिकॉर्ड/)
   assert.doesNotMatch(request.app_config.app_overrides.initial_bot_message,/AC service|samosa/i)
   assert.deepEqual(Object.keys(variables).sort(),['dial_ref','job_scope'])
   assert.match(scope,/^Negotiate.*polite.*100 samosas.*Pune/)

@@ -1,3 +1,21 @@
+// Use speech metadata before the interpreter rewrites a request in English.
+// Script detection is a fallback for typed requests and unknown audio.
+export function requestLanguage(text,detected='') {
+  const code=String(detected).toLowerCase().split(/[-_]/)[0]
+  if (/^(?:hi|en|ur|te|ta|kn|ml|pa|gu|bn|mr|or|od|as|sa)$/.test(code)) return code
+  if (/[\u0900-\u097f]/.test(text)) return /मला|आहे|पाहिजे|किती|साठी/.test(text)?'mr':'hi'
+  if (/[\u0980-\u09ff]/.test(text)) return /[ৰৱ]/.test(text)?'as':'bn'
+  if (/[\u0600-\u06ff]/.test(text)) return 'ur'
+  if (/[\u0a00-\u0a7f]/.test(text)) return 'pa'
+  if (/[\u0a80-\u0aff]/.test(text)) return 'gu'
+  if (/[\u0b00-\u0b7f]/.test(text)) return 'or'
+  if (/[\u0b80-\u0bff]/.test(text)) return 'ta'
+  if (/[\u0c00-\u0c7f]/.test(text)) return 'te'
+  if (/[\u0c80-\u0cff]/.test(text)) return 'kn'
+  if (/[\u0d00-\u0d7f]/.test(text)) return 'ml'
+  return /\b(?:mujhe|chahiye|chahie|poochna|puchna|kitna|molbhav|karo|karna)\b/i.test(text)?'hi':'en'
+}
+
 // Interpret common typed instructions locally. Voice and explicit AI review
 // provide richer structured fields, kept separately from the editable text.
 export function typedRequest(text,today) {

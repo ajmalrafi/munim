@@ -29,7 +29,7 @@ export function priceRecovery(store,monitored,lookup=historyPrices) {
       call.interactionId??=p.interactionId
       call.opening??=p.opening??null
       call.quoted??=call.verified??p.quoted??null
-      if (!call.verified && !['Above limit','Above your limit'].includes(call.detail))
+      if (!call.verified && !call.closing && !['Above limit','Above your limit'].includes(call.detail))
         call.detail='Recorded by agent · unverified'
       changed=true
     }

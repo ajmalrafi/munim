@@ -4,7 +4,8 @@ import {randomUUID} from 'node:crypto'
 import {mkdtemp,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {applyAttempt,launch,sync,tracePrices,historyOffers} from '../src/sarvam/campaign.js'
+import {applyAttempt,launch,sync,tracePrices,historyOffers,spokenTotal} from '../src/sarvam/campaign.js'
+import {greeting} from '../src/sarvam/greetings.js'
 import {report,trackHistory,historyStore} from '../src/history.js'
 import {priceRecovery} from '../src/price-recovery.js'
 import {campaignCard,campaignCsv,campaignLink} from '../public/history.js'
@@ -17,6 +18,69 @@ function fixture() {
 }
 const once={attempt_id:'a1',end_datetime:'2026-12-26T12:03:00Z',duration_in_seconds:62.5,interaction_id:'fixture'}
 const never=()=>{throw Error('Unexpected API request')}
+
+test('speech language survives English rewriting and typed scripts choose a localized consent greeting',()=>{
+  for (const [request,requestLanguage,name] of [
+    ['chairs','ml-IN','Malayalam'],['chairs','hi-IN','Hindi'],['कुर्सियाँ चाहिए','','Hindi'],
+    ['سو کرسیاں','','Hindi'],['চেয়ার','','Bengali'],['நாற்காலிகள்','','Tamil'],
+    ['chairs','od-IN','Odia'],['chairs','en-IN','English'],['chairs','unknown','English']
+  ]) {
+    const msg=greeting({request,requestLanguage})
+    assert.equal(msg.initial_language_name,name)
+    assert.equal(msg.initial_bot_message.startsWith('Hello'),name==='English')
+  }
+})
+
+test('each direct or scheduled recipient gets the original speech language and consent message',async t=>{
+  let sent=[]
+  t.mock.method(globalThis,'fetch',async (url,opts)=>{
+    const payload=JSON.parse(opts.body)
+    if (payload.users) {
+      sent.push(...payload.users.map(u=>u.app_overrides))
+      return Response.json({cohort_id:'mock',status:'completed'})
+    }
+    sent.push(payload.app_config.app_overrides)
+    return Response.json({attempt_id:randomUUID()})
+  })
+  for (const single of [true,false]) {
+    for (const [code,language] of Object.entries({hi:'Hindi',en:'English',as:'Assamese',bn:'Bengali',gu:'Gujarati',
+      kn:'Kannada',ml:'Malayalam',mr:'Marathi',od:'Odia',pa:'Punjabi',ta:'Tamil',te:'Telugu'})) {
+      const run=fixture()
+      run.config.single=single
+      run.config.numbers.push('+919000000001')
+      run.calls.push({...run.calls[0],id:1,remoteId:randomUUID()})
+      run.brief.requestLanguage=code+'-IN'
+      sent=[]
+      await launch(run,run.config)
+      assert.equal(sent.length,2)
+      for (const override of sent) {
+        assert.equal(override.initial_language_name,language)
+        assert.ok(override.initial_bot_message.length>50)
+        assert.equal(override.initial_bot_message.startsWith('Hello'),code==='en')
+        assert.doesNotMatch(override.initial_bot_message,/samosa|1000|2000/)
+      }
+    }
+  }
+})
+
+test('explicit spoken total is visible without a callback and never creates verified savings',async()=>{
+  const run=fixture(),c=run.calls[0]
+  const messages=[{role:'user',content:'डिलीवरी के 200 रुपये और बाकी 2700 में सब कुछ।'},
+    {role:'assistant',content:'Is that correct?'}]
+  await applyAttempt(run,c,{...once,connectivity_status:'connected'},async()=>({messages}),never,async()=>({opening:2500}))
+  const row=report(run),call=row.calls[0]
+  assert.deepEqual([call.opening,call.closing,call.quoted,call.verified,call.savings],[2500,2700,null,null,null])
+  assert.match(campaignCard(row),/₹2,700/)
+  assert.match(campaignLink(row),/unverified/)
+  assert.match(campaignCsv(row),/2700/)
+  const [offer]=await historyOffers(row)
+  assert.equal(offer.reported,2700)
+  assert.equal(offer.total,null)
+  assert.equal(spokenTotal([{role:'user',content:'₹3,15,000 all inclusive'}]),315000)
+  for (const content of ['3-12 कर लो।','2500 plus 200','2700 each all inclusive','Around 2700 all included','2500-2700 all inclusive','Yes']) {
+    assert.equal(spokenTotal([{role:'user',content},{role:'assistant',content:'312000 all inclusive'}]),undefined)
+  }
+})
 
 test('late quote events persist in order without replaying transcripts, reviews or calls',async t=>{
   const run=fixture(),c=run.calls[0]

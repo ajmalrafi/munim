@@ -180,7 +180,7 @@ test('spoken quantity does not authorize scheduling, pricing or a private ceilin
   for (const note of ['Please check how much stock of these 50 chairs is available',
         'पता करो कि कितनी कुर्सियाँ स्टॉक में हैं। मुझे 50 चाहिए।','How much do 50 folding chairs cost?','50 कुर्सियों की कीमत क्या है?']) {
     const b=await sarvam.brief(note,'2026-12-26')
-    assert.equal(b.goal,/cost|कीमत/.test(note)?'quote':'availability')
+    assert.equal(b.goal,/cost|कीमत/.test(note)?'bargain':'availability')
     assert.deepEqual([b.date,b.start,b.end,b.target,b.ceiling],['','','',0,0])
   }
 })

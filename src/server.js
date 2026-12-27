@@ -238,7 +238,7 @@ function view({run,call}) {
     calls:(call?[call]:calls).map(c=>({
       id:c.id,name:c.name,token:call ? undefined : c.token,stage:c.stage,availability:c.availability,
       receipt:receipt(c,brief),progress:c.stage==='dialing'?c.progress:undefined,retries:c.retries,
-      opening:c.opening??c.liveQuote?.opening??c.reported?.opening,total:c.total??c.liveQuote?.amount??c.reported?.quoted,
+      opening:c.opening??c.liveQuote?.opening??c.reported?.opening,total:c.total??c.closing??c.liveQuote?.amount??c.reported?.quoted,
       awaitingTime:!!c.awaitingTime,sharePrice:!!c.sharePrice,slot:c.slot||c.liveQuote?.slot||'',
       expires:c.expires,proof:c.proof,prism:c.prism,floorStopped:!!c.floorStopped,
       busy:!!c.controller,reason:eligibility(c,brief),

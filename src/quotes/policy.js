@@ -37,6 +37,8 @@ export function validateBrief(input) {
   if (typeof locality!=='string'||locality.length>100) throw Error('Check the location.')
   const safePersona = PERSONAS.has(persona) ? persona : 'balanced'
   const b={request:request.trim(),goal,persona:safePersona,locality:locality.trim(),date,start,end,count,target,ceiling}
+  if (typeof input.requestLanguage==='string' && /^[a-z]{2}(?:-IN)?$/i.test(input.requestLanguage))
+    b.requestLanguage=input.requestLanguage
   const cleanAnchor = sanitizeAnchor(anchor)
   if (cleanAnchor) b.anchor = cleanAnchor
   const time=/^([01]\d|2[0-3]):[0-5]\d$/

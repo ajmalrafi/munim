@@ -11,7 +11,7 @@ test('workspace discovery reads only campaigns, handles pagination and drops con
   t.after(()=>rmSync(root,{recursive:true,force:true}))
   for (const dir of ['sarvam','quotes']) mkdirSync(join(root,'src',dir),{recursive:true})
   mkdirSync(join(root,'public'))
-  for (const file of ['package.json','public/phone.js','src/sarvam/campaign.js','src/sarvam/models.js','src/quotes/policy.js','src/quotes/receipt.js'])
+  for (const file of ['package.json','public/phone.js','public/request.js','src/sarvam/greetings.js','src/sarvam/campaign.js','src/sarvam/models.js','src/quotes/policy.js','src/quotes/receipt.js'])
     copyFileSync(new URL('../'+file,import.meta.url),join(root,file))
   const campaign=await import(pathToFileURL(join(root,'src/sarvam/campaign.js')))
   const env={VOICE_ORG:'org',VOICE_WORKSPACE:'ws',SARVAM_API_KEY:'dummy',VOICE_KEY:''}

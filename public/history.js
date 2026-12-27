@@ -11,7 +11,8 @@ const duration=value=>{
   const sec=Math.round(value)
   return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')
 }
-const headings=['Recipient','Outcome','Duration','Opening','Last recorded','Verified','Saved']
+const headings=['Recipient','Outcome','Duration','Opening','Last offer','Verified','Saved']
+const lastOffer=c=>c.verified??c.closing??c.quoted
 export const translateLabel=`<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
   <path d="M2 5h13M8.5 2v3m4 0c-1 5-4.5 9-10 12M5 9c1.5 3 3.5 5 6 6M12 22l5-12 5 12m-8-4h6"/>
 </svg><span>Translate</span>`
@@ -29,8 +30,10 @@ export function adviceCard(advice) {
 }
 
 function row(call,index) {
-  const values=[call.number,call.outcome,duration(call.duration),money(call.opening),money(call.quoted),money(call.verified),money(call.savings)]
-  const info=[call.detail,call.availability,call.slot,...(call.fees||[]).map(f=>f.type+' '+money(f.amount))].filter(Boolean)
+  const values=[call.number,call.outcome,duration(call.duration),money(call.opening),money(lastOffer(call)),money(call.verified),money(call.savings)]
+  const info=[call.detail,call.closing && !call.verified && 'Spoken offer · unverified',
+    call.quoted && call.quoted!==lastOffer(call) && 'Last tool record '+money(call.quoted),
+    call.availability,call.slot,...(call.fees||[]).map(f=>f.type+' '+money(f.amount))].filter(Boolean)
   return `<div class="historyCall" data-user-text>
     <b>Vendor ${String.fromCharCode(65+index)}</b>
     <div class="historyValues">${values.map((v,i)=>`<span data-field="${headings[i]}">${esc(v)}</span>`).join('')}</div>
@@ -53,11 +56,12 @@ function campaignSummary(item) {
   const counts=new Map()
   for (const c of item.calls) counts.set(c.outcome,(counts.get(c.outcome)||0)+1)
   const quotes=item.calls.map(c=>c.verified).filter(v=>v!=null)
+  const offers=item.calls.map(lastOffer).filter(v=>v!=null)
   return `<div class="campaignSummary">
     <span class="historyStamp">${esc(stamp(item.created))} · ${esc(item.mode)} · ${esc(item.status)}</span>
     <strong data-user-text dir="auto">${esc(item.request||'Vendor enquiry')}</strong>
     <div class="outcomes">${[...counts].map(([name,n])=>`<span>${n} ${esc(name)}</span>`).join('')}
-      ${quotes.length?`<b>Best verified ${money(Math.min(...quotes))}</b>`:''}</div>
+      ${quotes.length?`<b>Best verified ${money(Math.min(...quotes))}</b>`:offers.length?`<b>Lowest reported ${money(Math.min(...offers))} · unverified</b>`:''}</div>
   </div>`
 }
 
@@ -80,7 +84,7 @@ export function campaignCard(item) {
       <h2>Vendor results</h2>
       <div class="historyValues historyLabels">${headings.map(h=>'<span>'+h+'</span>').join('')}</div>
       ${item.calls.map(row).join('')}
-      ${item.goal!=='availability' && item.calls.some(c=>c.verified||c.quoted||c.opening||c.outcome==='Answered')?`
+      ${item.goal!=='availability' && item.calls.some(c=>lastOffer(c)||c.opening||c.outcome==='Answered')?`
         <section class="historyAnalysis">
           <h3>Deal analyser</h3>
           <div class="historyActions">
@@ -96,11 +100,11 @@ export function campaignCard(item) {
 }
 
 export function campaignCsv(item) {
-  const rows=[['Run','Created IST','Request','Goal','Target INR','Limit INR','Recipient','Outcome','Latest duration (seconds)','Opening INR','Last offer INR','Verified INR','Saved INR','Result','Attempt ID','Attempt start IST','Attempt outcome','Attempt seconds','Language','Reason']]
+  const rows=[['Run','Created IST','Request','Goal','Target INR','Limit INR','Recipient','Outcome','Latest duration (seconds)','Opening INR','Last offer INR','Tool record INR','Spoken offer INR','Verified INR','Saved INR','Result','Attempt ID','Attempt start IST','Attempt outcome','Attempt seconds','Language','Reason']]
   for (const c of item.calls) {
     for (const a of c.attempts.length?c.attempts:[{}]) {
       rows.push([item.id,stamp(item.created),item.request,item.goal,item.target||'',item.ceiling||'',c.number,c.outcome,c.duration,
-        c.opening,c.quoted,c.verified,c.savings,c.detail,a.id||c.attemptId,stamp(a.started),a.outcome,a.duration,a.language,a.reason])
+        c.opening,lastOffer(c),c.quoted,c.closing,c.verified,c.savings,c.detail,a.id||c.attemptId,stamp(a.started),a.outcome,a.duration,a.language,a.reason])
     }
   }
   const cell=v=>{
@@ -254,6 +258,7 @@ export function initHistory(api) {
         if (translate) call.language=choice
         call.opening??=prices.opening
         call.quoted??=prices.quoted
+        call.closing??=prices.closing
         if (prices.detail) call.detail=prices.detail
         draw()
       } catch(err) {
