@@ -1,195 +1,203 @@
 # Munim
 
-**Voice-first vendor negotiation and quote-comparison agent powered by Sarvam AI.**
+**Ask once. Compare all-in vendor prices in your language.**
 
-Munim is a zero-dependency Node.js web app (installable PWA in 13 Indian languages) that turns a single spoken or typed request into parallel vendor enquiries. It checks for hidden fees, protects your private budget limit, respects firm prices, audits transcripts, and compares verified all-inclusive quotes in INR so you can save money without endless phone tag.
+Munim is a voice-first web app for the Sarvam hackathon. Describe a purchase, add up to five Indian mobile numbers, and review what the AI will ask. Munim can negotiate a better price, collect quotes, or check availability. Each campaign shows who answered, what each vendor offered, and which prices have supporting evidence.
 
-## Highlights
+[Open the demo](https://munim-sarvam.onrender.com) · [Browse campaigns](https://munim-sarvam.onrender.com/campaigns) · [Run locally](#run-locally) · [Deploy](#deploy-to-render) · [Development timeline](#development-timeline)
 
-Every phone campaign requires a Sarvam AI review. Voice input is reviewed after transcription. For typed input, select **Review with AI** when the request is ready. Check the vendor message, goal and private limits, then confirm dialing separately. Editing the request requires another review. Changing the goal or selecting additional contacts reuses the current review. Reviews expire after 30 minutes, at midnight in India or when the server restarts. Typed practice remains available without AI.
+> **Hackathon build complete · 29 December 2026**
+>
+> 10 Sarvam capabilities · 13 interface languages · 3 negotiation goals · 73 automated Node tests
 
-- **Ask once, three goals:** Switch between **Bargain** (negotiate a lower total), **Quote** (collect comparable quotes without haggling), and **Availability** (stock, delivery, or capability checks only).
-- **Two contact modes in the UI:**
-  - **Call vendors:** Outbound calling to up to 5 Indian mobile numbers via Sarvam Voice Agents (`single` direct-call mode or `campaign` cohort mode), with a consent checklist, setup verification, and persistent campaign reports.
-  - **Practice negotiation:** Create 3 local vendor rooms (`Vendor A`, `Vendor B`, `Vendor C`) to rehearse negotiations with manual replies and zero phone calls. *(The backend also supports live Sarvam-powered browser vendor rooms via `POST /start` with `live: true` and `phone: false`, exercised by `npm run check:rooms`.)*
-- **Bill anchoring & AI deal advice:** Upload a PDF/image invoice, rate card, or quote screenshot to anchor negotiations with historical pricing, then compare offers with selectable open-weight Token Factory LLMs.
-- **Campaign history & recovery:** Open the **Campaigns** dialog to browse and filter saved runs, then drill into `/campaigns/<id>` for per-vendor status, CSV export, on-demand Sarvam transcript fetch/translation, and post-campaign deal analysis.
-- **Multilingual PWA:** 13 interface languages (`English`, `हिन्दी`, `বাংলা`, `తెలుగు`, `मराठी`, `தமிழ்`, `اردو`, `ગુજરાતી`, `ಕನ್ನಡ`, `മലയാളം`, `ਪੰਜਾਬੀ`, `ଓଡ଼ିଆ`, `অসমীয়া`) via `public/locales/*.json`, plus a service worker (`public/sw.js`) and web manifest.
+> [!IMPORTANT]
+> The public demo can spend real Sarvam credits and place real calls. Use **Practice negotiation** with a typed request to explore the flow without dialing. Only call people who have agreed to an AI call and recording. Campaign details and available conversations are public. Use sample data.
 
-## Sarvam AI Stack
+## Try a negotiation
 
-Munim integrates 10 Sarvam AI capabilities directly from `src/sarvam/models.js`, `src/sarvam/campaign.js`, and `src/sarvam/tools.js`:
+> “I need 100 samosas in Pune tomorrow morning, including packing and delivery. Try for ₹1,000 and don’t go above ₹2,000.”
 
-| # | Service | Model / Endpoint | Role in Munim |
-| --- | --- | --- | --- |
-| 1 | **Dictate** | `dictate-v1` (`POST /v2/dictate`) | Clean voice-to-brief intake with punctuation, digit formatting, and `codemix` Hinglish support. Falls back to Saaras v4 if unavailable. |
-| 2 | **Saaras** | `saaras:v4` (`POST /speech-to-text`) | 23-language speech-to-text for voice replies and intake fallback. |
-| 3 | **Sarvam 105B** | `sarvam-105b` (`POST /v2/chat/completions`) | Structured brief extraction, multilingual vendor reply parsing, and post-call quote audit (retries truncated responses with `sarvam-105b-conversations`). |
-| 4 | **Sarvam Prism** | `sarvam-prism` (`POST /v2/systemone`) | Decisions API scoring `will_budge`, `hidden_fee_risk`, and vendor `stance` to probe hidden fees early and stop pushing at hard floors. |
-| 5 | **Mayura / Translate** | `mayura:v1`, `sarvam-translate:v1`, `/text-lid`, `/transliterate` | Language detection, live regional subtitles, and optional Romanized transliteration. |
-| 6 | **Bulbul** | `bulbul:v3` (`POST /text-to-speech`) | Built-in Indian-language agent speech (`Shubh`, `Priya`) across 11 languages at 24 kHz WAV. |
-| 7 | **Document AI + Clef** | `sarvam-vision-v1` (`/doc-ai/v1/job/*`) + `clef` (`/v2/systemone`) | Extracts vendor name, totals, fees, and line items from PDF/image bills and checks image legibility/rupee totals for price anchoring. |
-| 8 | **Token Factory** | `gemma4`, `deepseekv4.1-flash-1017`, `qwen38-27b`, `glm5.3-flash` | Selectable open-weight Deal Advisor LLMs (alongside `sarvam-105b`) comparing eligible quotes, hidden fees, Prism signals, and bill anchors. |
-| 9 | **Content Studio** | `/voices`, `/voices/create`, `/voices/clone`, `/voices/delete/:id` | Instant voice cloning from a 10–15 s audio sample (up to 5 MB) with background noise removal, plus preview and management in **Settings → Voice Studio**. |
-| 10 | **Voice Agents** | Outbound APIs + Analytics + HTTPS tools | Parallel outbound calls, authenticated live tool callbacks (`record_quote`, `get_lowest_live_quote`), attempt polling, and transcript/trace recovery. |
+1. **Choose a contact mode.** **Call vendors** is the default. **Practice negotiation** creates three vendor rooms where you can enter replies yourself.
+2. **Speak or type.** Include quantity, location, timing and budget in one request. Leave timing out for a flexible enquiry. Voice capture stops after a pause or when you tap Stop.
+3. **Check the AI review.** Speech is transcribed and reviewed automatically. For typed phone requests, choose **Review with AI**. Verify the goal, vendor-facing message, target and ceiling. The example sets a ₹2,000 limit for the entire order.
+4. **Add recipients.** Enter up to five Indian mobile numbers, or select contacts on supported devices. Check the full numbers on the form. Remove unwanted entries before submitting.
+5. **Confirm the call.** Tick the permission box directly above the call button. Review the recipients and cost warning in the final confirmation. The server checks the connection and saves the initial report before dialing.
+6. **Compare results.** Open **Campaigns**, choose a report, and inspect each conversation. Translate both speakers, compare quotes, run the deal analyser or export a CSV.
 
-The active session desk also includes a one-click **Copy Cowork brief** clipboard export for supplier follow-ups.
+| Goal | What Munim asks for | When to choose it |
+| --- | --- | --- |
+| **Bargain** | An opening total, possible reductions, fees and a final readback | You want a better price within a ceiling |
+| **Quote** | A comparable all-inclusive total without counteroffers | You are collecting supplier prices |
+| **Availability** | Stock, capacity, delivery or a time slot | You need a yes or no before discussing price |
 
-## How It Works
+The AI infers the goal. You can change it before calling. Editing the request requires another review. Reviews expire after 30 minutes, at midnight in India, or after a server restart.
+
+## Reading a campaign
+
+Open [Campaigns](https://munim-sarvam.onrender.com/campaigns) for summaries and select a campaign for its own page at `/campaigns/<id>`. Reports include the request, dates, limits, recipients, attempt outcomes, durations, prices and verification details.
+
+| Report field | How to interpret it |
+| --- | --- |
+| Outcome | Distinguishes answered calls, busy lines, no answer, voicemail, wrong numbers and other failures when evidence is available. A generic failure alone cannot establish a wrong number. |
+| Opening | The first supported whole-order price. |
+| Last recorded / closing | The most recent reported or closing amount. A number mentioned during bargaining may still be unconfirmed. |
+| Verified offer | An all-inclusive price supported by the confirmation flow or corroborating vendor evidence. A verified price alone does not establish a booking. |
+| Savings | Counted only when the agreement and price evidence pass the stricter confirmation checks. A missing amount stays unknown. |
+
+**Example.** If a vendor opens at ₹2,400 and offers ₹1,900 including delivery, the potential reduction is ₹500. Munim only counts it as savings after the agreement checks pass. If delivery is still extra, compare the revised total first.
+
+### Negotiation rules
+
+- Prices are whole-order amounts in INR. The target and ceiling stay out of the vendor-facing job description. They may appear in the campaign report.
+- Bargaining allows up to two counteroffers. Munim respects firm prices, refusals, withdrawals and opt-outs. The ceiling limits how high Munim can go.
+- Another vendor’s price can be used anonymously only with explicit sharing permission and a matching, confirmed, unexpired offer.
+- The opening language follows the campaign request where supported. The greeting identifies the AI and asks permission before discussing the job.
+- Callback events, analytics and transcript review help recover missing prices in old and new campaigns. Trace-only evidence cannot establish agreement.
+
+## Development timeline
+
+All milestones below are complete for the hackathon build. Dates follow the repository’s commit history.
+
+| Date | Completed milestone | What shipped |
+| --- | --- | --- |
+| 25 Dec 2026 | ✅ [Foundation](https://github.com/ajmalrafi/munim/commit/8ebee3930e4554dcba18630979f746be7f3f696b) | Initial app, negotiation logic and vendor-room workflow |
+| 26 Dec 2026 | ✅ [Hosting and callbacks](https://github.com/ajmalrafi/munim/commit/eee3a0af2a2dff2c8998cb14ab460b3d89b2c1e2) | Docker and Render setup, HTTPS voice tools and callback authentication |
+| 27 Dec 2026 | ✅ [Multi-vendor requests](https://github.com/ajmalrafi/munim/commit/e1da947b7ba93fb30b2b6794d6df73b46207d66f) | Unified request field, automatic goal detection, multiple numbers and phone contacts |
+| 27 Dec 2026 | ✅ [Campaign history](https://github.com/ajmalrafi/munim/commit/ba8eebb0337c403af6d7aae81cd0f5b541235ebd) | Supabase reports, dedicated campaign pages, masked numbers, conversation retrieval and persistent price recovery |
+| 27 Dec 2026 | ✅ [Negotiation quality](https://github.com/ajmalrafi/munim/commit/928080636382ab590de433d722678c3888b4dbf9) | Multilingual openings, callback and silence handling, mandatory AI review and stronger offer verification |
+| 28 Dec 2026 | ✅ [Public demo](https://github.com/ajmalrafi/munim/commit/e41839692614684858606e51b0b6b7b3373dd966) | Public AI tools, voice creation, calling, historical translation and deal analysis, with owner-only voice deletion |
+| 28 Dec 2026 | ✅ [Form and consent](https://github.com/ajmalrafi/munim/commit/927a36f1a7496f886081da38f202716e892cbed1) | Compact desktop layout, responsive mobile form, editable recipient list and automatic preflight checks |
+| 29 Dec 2026 | ✅ [Voice Studio](https://github.com/ajmalrafi/munim/commit/f051cb0b850d7c915a7d125e4bd47e8e70ed13ce) | Fixed saved-voice retrieval, nested creation responses, multipart preview requests and visible playback controls |
+
+## How the app works
 
 ```mermaid
-flowchart LR
-    U["Browser / PWA"] -->|"Brief, practice rooms & reports"| S["Munim Node Server (src/server.js)"]
-    S -->|"Dictate, Saaras, 105B, Prism, Mayura, Bulbul, Doc AI, Token Factory, Cloning"| M["Sarvam AI APIs"]
-    S -->|"Direct outbounds or campaign cohorts"| V["Sarvam Voice Agents"]
-    V <-->|"Outbound phone call"| P["Consenting vendors (up to 5)"]
-    V -->|"POST /voice/record_quote & /voice/get_lowest_live_quote"| S
-    S -->|"Polling & on-demand transcript/trace review"| V
-    S -->|"Reports (no recordings/transcripts)"| H[("Supabase Postgres or .munim-history/")]
+flowchart TD
+    UI["Browser or installed PWA"] -->|"Request, contacts and consent"| API["Munim Node.js server"]
+    API -->|"Speech, documents, review and analysis"| AI["Sarvam model APIs"]
+    API -->|"Direct calls or campaign cohort"| VA["Sarvam Voice Agents"]
+    VA <-->|"Conversation"| V["Up to five vendors"]
+    VA -->|"Authenticated quote callbacks"| API
+    API -->|"Attempts, traces and transcripts"| VA
+    API -->|"Campaign reports"| DB[("Supabase or local history")]
+    API -->|"Results and translations"| UI
 ```
 
-### Negotiation & Safety Guardrails
+The frontend uses HTML, CSS and JavaScript. The backend uses Node.js built-ins with no runtime npm dependencies. The PWA caches the application shell. Calls, AI tools and remote reports require connectivity.
 
-- **Private budget isolation:** `target` and `ceiling` stay server-side and are never included in the vendor-facing `job_scope`.
-- **Bounded bargaining:** Maximum 2 counter-offer rounds in whole-order INR. Stops immediately on firm prices, refusals, opt-outs (`opt_out`), withdrawals (`void`), or Prism hard-floor detection.
-- **Anonymous cross-vendor leverage:** Another vendor's quote is cited only when it is confirmed, unexpired, matches the requested slot, and the vendor explicitly allowed `share_price`.
-- **Verified vs. unverified pricing:** An explicit all-inclusive vendor statement can verify the price when the amounts match supporting evidence. Agreement and savings require a transcript audit matching the confirmed callback. Unverified or trace-only prices are labeled clearly and excluded from savings totals.
-- **Outbound safety gates:**
-  - On Render (`RENDER=true` or `RENDER_EXTERNAL_HOSTNAME`), outbound calling is **disabled by default** until `VOICE_ENABLE_CALLS=true` is explicitly set.
-  - Pre-dial checks verify both public callback routes without placing a call, require explicit consent confirmation, and write the initial campaign report before submitting calls.
-  - Both `/voice/*` endpoints require either `Bearer <VOICE_TOOL_SECRET>` (32+ chars) or HMAC-signed relay headers (`X-Munim-Time`, `X-Munim-Signature`).
-- **Public demo access** Anyone can browse campaign reports, CSV exports, available transcripts and voice names. Indian mobile numbers in campaign data show only the last four subscriber digits. Check free text for other private details before sharing. On Render, open `/signin` directly and sign in as munim with MUNIM_ADMIN_PASSWORD for calls, paid features and voice management.
-- **Minimal stored history:** Campaign reports persist recipient numbers, request details, limits, outcomes, and prices. Audio recordings, transcripts, and credentials are never stored in campaign history; conversations are fetched on demand from Sarvam Analytics.
+### Ten Sarvam capabilities
 
-## Quick Start
+| Service | Role |
+| --- | --- |
+| Dictate | Transcribes spoken requests, including mixed-language speech and numbers |
+| Saaras | Provides fallback transcription and speech recognition for live browser rooms |
+| Sarvam 105B | Extracts the structured brief, interprets replies and audits quote evidence |
+| Sarvam Prism | Assesses bargaining flexibility, firm prices and hidden-fee risk in browser negotiations |
+| Mayura / Sarvam Translate | Translates both sides of a conversation and supports regional subtitles |
+| Bulbul | Generates built-in Shubh and Priya voice previews and browser-room speech |
+| Document AI + Clef | Extracts totals and line items from bills or quotes and checks image legibility |
+| Token Factory | Powers selectable deal-analysis models alongside Sarvam 105B |
+| Content Studio | Creates, lists and previews saved voices |
+| Voice Agents | Handles outbound conversations, quote callbacks and call analytics |
 
-### Prerequisites
+**Languages.** The interface supports English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, Telugu, Urdu and Assamese. Speech recognition supports up to 23 languages. Translation, speech output and telephone greetings have their own language coverage.
 
-- **Node.js `>=18.18`** (zero runtime npm dependencies; Docker uses `node:22-alpine`).
-- Optional: **Sarvam AI API key** for speech, LLM, Document AI, translation, voice cloning, and Voice Agents features.
-- Optional: **Python 3.12 + Playwright** for the automated Chromium browser suite.
+**Voice Studio.** Open Settings to record or upload a clean 10–15 second single-speaker sample, up to 5 MB. Confirm permission before cloning. A shared voice can be used by other visitors to generate speech. Use **Refresh** before retrying an uncertain upload. **Preview** generates a clip with playback controls. The hosted telephone agent has its own voice configuration.
 
-### Run Locally
+**Bill comparison.** Attach a PDF or image under Sarvam Powerups. Review extracted items, fees and totals before using the invoice as a benchmark. The deal analyser compares the available evidence and flags risks. You can revisit past campaigns without calling the vendors again.
 
-```bash
-cp .env.example .env
-# PowerShell: Copy-Item .env.example .env
-# Edit .env and add SARVAM_API_KEY (optional for typed practice mode)
+## Run locally
+
+Use Node.js 22 for parity with the Docker image. The package declares Node.js 18.18 or later. Git is needed for the repository checks.
+
+```sh
+git clone https://github.com/ajmalrafi/munim.git
+cd munim
 npm start
 ```
 
-Open [http://127.0.0.1:4173](http://127.0.0.1:4173). Use `npm run dev` for file-watching restarts during development.
+Open [localhost:4173](http://127.0.0.1:4173), choose **Practice negotiation**, and type a sample request. No API key is required for manual practice. Run `npm run dev` for automatic server restarts during development.
 
-Without `SARVAM_API_KEY`, the server still starts cleanly for typed practice sessions. Without Supabase variables, local campaign history writes to the gitignored `.munim-history/` folder.
+To enable integrations, copy [`.env.example`](.env.example) to `.env` and restart the server. Use `Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` on macOS and Linux. Keep `VOICE_ENABLE_CALLS=false` until the intended recipients have consented. Never commit the populated file.
 
-> **Git secret-check hooks:** `package.json` defines `"prepare": "git config --local core.hooksPath .githooks || true"`, which enables `.githooks/pre-commit` (`--staged`) and `.githooks/pre-push` (`--push`) scans against committed `.env` files and leaked credentials.
+### Configuration
 
-## Environment Variables
-
-Copy [`.env.example`](.env.example) to `.env` for local runs, or set values directly in your host's environment settings.
-
-| Variable | Scope | Purpose |
-| --- | --- | --- |
-| `SARVAM_API_KEY` | Core | Sarvam workspace API key for model APIs, transcript audit, and default Voice Agents auth. |
-| `MUNIM_ADMIN_PASSWORD` | Security | Enables private dashboard auth (username `munim`; minimum 20 characters; required on Render). |
-| `HOST`, `PORT` | Server | Bind address and port (defaults: `127.0.0.1` / `4173` locally, `0.0.0.0` / `4173` in Docker). |
-| `PUBLIC_HOST` | Security | Optional allowed `Host` header for non-Render public deployments. |
-| `SUPABASE_URL` | History | Supabase project URL (`https://<project>.supabase.co`) for persistent phone history. |
-| `SUPABASE_SECRET_KEY` | History | Server-side Supabase secret key (`sb_secret_...`). Never expose to the browser. |
-| `MUNIM_HISTORY_DIR` | History | Optional override for local file-backed history (default: `.munim-history`). |
-| `VOICE_ENABLE_CALLS` | Safety | `true` enables outbound calling; defaults to `false` on Render and `true` locally unless set to `false`. |
-| `MUNIM_PUBLIC_CALLS` | Access | The Blueprint sets this to `true` for public voice input, AI review, practice, document processing, voice cloning and previews, translation and deal analysis. Anyone can place paid calls when `VOICE_ENABLE_CALLS=true` too. Set it to `false` for read-only guests on Render. Voice deletion requires owner access. |
-| `VOICE_DIAL_MODE` | Voice | `single` (direct outbound calls per recipient; Render default) or `campaign` (cohort streaming). |
-| `VOICE_KEY` | Voice | Optional Voice Agents API key override if different from `SARVAM_API_KEY`. |
-| `VOICE_ORG`, `VOICE_WORKSPACE` | Voice | Sarvam organization and workspace IDs. |
-| `VOICE_AGENT`, `VOICE_AGENT_VERSION` | Voice | Committed Voice Agents app ID and positive integer revision. |
-| `VOICE_TOOL_SECRET` | Voice | Random secret (32+ chars) shared as the Bearer credential on both HTTPS tools. |
-| `VOICE_CAMPAIGN` | Voice | Required in `campaign` mode: active Sarvam outbound campaign ID. |
-| `VOICE_CONNECTION_ID`, `VOICE_CALLER_NUMBER` | Voice | Required in `single` mode: outbound connection ID and rented caller ID (`+...`). (`VOICE_CONNECTION` and `VOICE_CALLER_ID` are also accepted.) |
-| `VOICE_TEST_NUMBERS` | Voice | Optional comma-separated list of up to 5 Indian mobiles shown as masked shortcuts in the UI. |
-| `VOICE_CALLBACK_PORT` | Local tunnel | Separate loopback port (e.g. `4175`) exposing only `/voice/*` routes for local tunneling. |
-| `VOICE_CALLBACK_ORIGIN` | Local tunnel | Public HTTPS origin matching published tool URLs (left unset on Render). |
-
-## Scripts & Testing
-
-| Command | Description |
+| Variables | Purpose |
 | --- | --- |
-| `npm start` | Start the Munim HTTP server (`node src/server.js`). |
-| `npm run dev` | Start with `node --watch`. |
-| `npm run lint:syntax` | Syntax-check every JS file in `src/`, `public/`, `scripts/`, and `tests/`. |
-| `npm test` | Run the Node test suite (`node --test tests/*.test.js`). |
-| `npm run test:ci` | Run `lint:syntax` followed by `npm test`. |
-| `npm run test:browser` | Run Playwright Chromium tests (`tests/browser_test.py`) against a stubbed local server with simulated audio. |
-| `npm run check:secrets` | Scan Git history for `.env` files and credential patterns (`scripts/check-secrets.js --all`). |
-| `npm run check:sarvam` | Live smoke test for Bulbul, Saaras, Sarvam 105B, Prism, and Mayura (requires `SARVAM_API_KEY`, metered). |
-| `npm run check:rooms` | Live Hindi, Tamil, and Malayalam browser-room tests without placing phone calls (metered). |
-| `npm run check:render -- <url>` | Verify `/health`, public guest routes, protected routes, and signed `/voice/*` callbacks on a Render deployment. |
-| `npm run voice:ids` | Read-only listing of Sarvam Voice Agents campaigns in your workspace. |
-| `npm run voice:connect` | Windows helper (`scripts/connect-voice.ps1`) to expose `VOICE_CALLBACK_PORT` via Cloudflare Tunnel and update `munim-voice-hooks`. |
+| `SARVAM_API_KEY` | Speech, review, translation, document extraction, voice creation and AI analysis |
+| `MUNIM_ADMIN_PASSWORD` | Owner access at `/signin` with username `munim`. Use a unique password of at least 20 characters. |
+| `MUNIM_PUBLIC_CALLS` | Enables public AI features, practice and access to the call workflow. The Render Blueprint sets this to `true`. |
+| `VOICE_ENABLE_CALLS` | Separate switch for real dialing. Render requires explicit `true`. Set `false` locally to disable calls. |
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Server-side campaign storage on Render. Apply the [database schema](docs/campaign-history.sql) first. |
+| `VOICE_KEY`, `VOICE_ORG`, `VOICE_WORKSPACE` | Voice Agents credentials and workspace. The model key is the fallback when no separate voice key is set. |
+| `VOICE_AGENT`, `VOICE_AGENT_VERSION` | Hosted agent and committed numeric version. The Munim demo uses version **4**. Use your own published version for a separate deployment. |
+| `VOICE_DIAL_MODE` | `single` submits one outbound per vendor in one report. `campaign` uses a scheduled cohort and requires `VOICE_CAMPAIGN`. |
+| `VOICE_CONNECTION_ID`, `VOICE_CALLER_NUMBER` | Rented outbound line for direct calls. Recipients are entered on the form. |
+| `VOICE_TOOL_SECRET` | Shared callback credential of at least 32 characters. Keep it out of URLs and client code. |
+| `VOICE_CALLBACK_PORT`, `VOICE_CALLBACK_ORIGIN` | Local HTTPS tunnel setup only. Render uses its service hostname and port. |
+| `VOICE_TEST_NUMBERS` | Optional saved shortcuts for the owner. Public visitors supply their own numbers. |
 
-Browser test setup:
+### Public access and data handling
 
-```bash
-python -m pip install playwright==1.58.0
-python -m playwright install chromium
-npm run test:browser
+| On Render | What visitors can do |
+| --- | --- |
+| Public access off | Browse masked reports, available conversations and voice names |
+| Public access on, dialing off | Also use metered AI services, practice rooms, voice cloning, previews, translation and deal analysis |
+| Both switches on | Also submit real calls to entered numbers after review and confirmation |
+| Owner signed in | Manage shared voices, including deletion, and use configured owner features |
+
+The permission checkbox is a user declaration. It does not verify phone ownership. Monitor credits when public access is enabled. Switch off **both** public access and dialing after a demo if you want read-only guest access.
+
+The entry form displays full numbers. Stored campaign reports contain recipient numbers, request details, limits, attempt metadata and prices. Public reports mask the first six subscriber digits of Indian mobiles. Free text can still contain sensitive information.
+
+Munim retrieves conversations from Sarvam on demand and offers transcript viewing and translation. It does not save full transcripts or call audio in campaign history. Sarvam may retain recordings separately. The website has no call-recording player.
+
+## Deploy to Render
+
+1. Follow the [Render guide](docs/RENDER.md) and configure the [Blueprint](render.yaml). The project uses a single Docker web service in Singapore with `/health` as the health check.
+2. Configure Supabase and the server secrets. Local history uses the ignored `.munim-history/` folder when Supabase is absent.
+3. Bind the hosted agent’s two authenticated POST tools to `/voice/record_quote` and `/voice/get_lowest_live_quote`. Use the [tool contract](docs/voice/tools.openapi.json) and [agent guide](docs/voice/AGENT.md).
+4. Deploy the intended commit and run the check below from the matching checkout. It verifies public assets, access settings and signed callbacks using disposable references. It does not dial or run inference.
+5. Confirm the hosted agent’s saved credentials separately. Enable paid calls only after checking the configuration and reviewing the [first-call guide](docs/voice/FIRST-CALL.md).
+
+```sh
+npm run check:render -- https://munim-sarvam.onrender.com
 ```
 
-## Project Structure
+**Branches.** `main` contains the completed project. The Render Blueprint tracks `render-ready` with automatic deployment disabled. A push to `main` runs GitHub Actions. The deployment workflow publishes a container after verification and can invoke a configured Render deploy hook. Check the deployed revision in Render.
 
-```text
-.
-├── src/
-│   ├── server.js              # HTTP server, auth, static PWA serving, API & /voice/* routes
-│   ├── history.js             # Campaign report builder + Supabase / local JSON store
-│   ├── quotes/
-│   │   ├── policy.js          # Brief validation, negotiation state machine, booking & eligibility
-│   │   └── receipt.js         # Transcript reconciliation and quote receipt generation
-│   └── sarvam/
-│       ├── models.js          # Dictate, Saaras, 105B, Prism, Mayura, Bulbul, Doc AI, Clef, Token Factory, Cloning
-│       ├── campaign.js        # Voice Agents outbounds/cohorts, analytics sync & trace price recovery
-│       └── tools.js           # Authenticated record_quote & get_lowest_live_quote state handlers
-├── public/                    # Vanilla HTML/CSS/JS PWA, 13-language locales, manifest, sw.js & icons
-├── scripts/                   # Syntax, secret, Sarvam, Render, and local tunnel helpers
-├── tests/                     # Node unit/integration/E2E tests + Playwright browser suite
-├── munim-voice-hooks/         # Optional Vercel HMAC relay for local Cloudflare tunnel setups (not in Docker image)
-├── docs/                      # Architecture, Render guide, SQL migration, agent prompts & OpenAPI contract
-├── .github/workflows/         # CI (test + browser + Docker), deploy (GHCR + Render hook), secret check
-├── .githooks/                 # Local pre-commit and pre-push secret scan hooks
-├── Dockerfile                 # Production node:22-alpine non-root image
-├── render.yaml                # Render Blueprint (free Docker web service, Singapore)
-└── .env.example               # Documented environment variable template
-```
+**Operations.** Active rooms, reviews and callback references live in memory on one server. Avoid restarts during calls. Saved reports persist in Supabase. The server checks both callbacks and writes the initial report before submitting an outbound call.
 
-## Deployment & CI/CD
+For a local container without outbound calling, run the following commands.
 
-### Docker
-
-The image runs as the unprivileged `node` user on `node:22-alpine` with a `/health` check, and `.dockerignore` uses a strict allowlist (`Dockerfile`, `package.json`, `src/`, `public/`) with defensive secret/artifact exclusions.
-
-```bash
+```sh
 docker build -t munim .
-docker run --rm -p 4173:4173 --env-file .env munim
+docker run --rm -p 127.0.0.1:4173:4173 -e VOICE_ENABLE_CALLS=false munim
 ```
 
-### Render
+## Tests and verification
 
-[`render.yaml`](render.yaml) configures a single **Free** Docker web service in Singapore with `healthCheckPath: /health`, `VOICE_DIAL_MODE: single`, and outbound calling disabled by default. Follow [`docs/RENDER.md`](docs/RENDER.md) for deployment, Supabase setup (`docs/campaign-history.sql`), and Sarvam HTTPS tool binding.
+The completed build passed **73 Node tests** with simulated provider responses. These tests check application behavior without asserting that every paid service has been exercised live.
 
-> **Operating notes:** Render Free sleeps after 15 minutes of inactivity. Saved campaign reports persist in Supabase, while active negotiation sessions and in-flight callback references live in memory on a single instance—avoid redeploying during an active call.
+| Command | Coverage and cost |
+| --- | --- |
+| `npm run test:ci` | JavaScript syntax, negotiation rules, campaign reports, recovery, permissions, mocked speech and voice APIs. No paid calls. |
+| `npm run check:secrets` | Scans Git history for possible credentials |
+| `npm run test:browser` | Optional Playwright and Chromium checks with simulated audio. See the [test setup](.github/actions/browser-test/action.yml). |
+| `npm run check:render -- <url>` | Deployment and callback verification without phone calls |
+| `npm run voice:ids` | Read-only campaign lookup for a configured workspace |
+| `npm run check:sarvam`, `npm run check:rooms` | **Metered** live service checks. Run only when you intend to use credits. |
 
-### GitHub Actions
+## Repository guide
 
-- **CI (`.github/workflows/ci.yml`):** Secret scan, syntax & unit/E2E tests on Node 20 & 22, Chromium Playwright browser tests on Node 22, and a Docker `/health` smoke test on pushes to `main` and pull requests.
-- **Deploy (`.github/workflows/deploy.yml`):** Runs verification, pushes container images to `ghcr.io`, and optionally triggers `RENDER_DEPLOY_HOOK_URL` on `main` pushes, `v*` tags, or manual dispatch.
-- **Credential check (`.github/workflows/secret-check.yml`):** Runs `npm run check:secrets` on pushes and pull requests.
-
-## Documentation
-
-- [Render publishing & Supabase guide](docs/RENDER.md)
-- [Campaign history schema (`munim_campaigns`)](docs/campaign-history.sql)
-- [System architecture & money/evidence model](docs/architecture.md)
-- [Voice Agents prompts & state guardrails](docs/voice/AGENT.md)
-- [Voice Agents OpenAPI tool contract](docs/voice/tools.openapi.json)
-- [First phone test & local tunnel checklist](docs/voice/FIRST-CALL.md)
-- [Demo plan](docs/munim-demo-plan.md) · [Website audit](docs/website-audit.md)
+| Path | Contents |
+| --- | --- |
+| [public/](public/) | Responsive form, campaign pages, Voice Studio, PWA assets and translations |
+| [src/server.js](src/server.js) | HTTP routes, guest and owner permissions, sessions and call preflight |
+| [src/quotes/](src/quotes/) | Negotiation policy, evidence checks and receipts |
+| [src/sarvam/](src/sarvam/) | Model clients, greetings, outbound calls and authenticated tools |
+| [src/history.js](src/history.js) · [src/price-recovery.js](src/price-recovery.js) | Report persistence and missing-price recovery |
+| [tests/](tests/) · [scripts/](scripts/) | Test fixtures, integration checks and deployment utilities |
+| [docs/architecture.md](docs/architecture.md) · [docs/voice/](docs/voice/) | System design, agent instructions and webhook contracts |
+| [munim-voice-hooks/](munim-voice-hooks/) | Optional separate webhook relay for alternate setups |
+| [.github/workflows/](.github/workflows/) | CI, container publishing and secret checks |
