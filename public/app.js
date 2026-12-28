@@ -413,7 +413,19 @@ async function setup(config) {
       const body=val.startsWith('cloned:')
         ? { text, language, voiceId: val.slice(7), speaker: 'shubh' }
         : { text, language, voiceId: '', speaker: val === 'builtin:priya' ? 'priya' : 'shubh' }
-      task(()=>play('voices/preview',body),btn)
+      const name=btn.closest('.voiceRow').querySelector('strong').textContent
+      task(async()=>{
+        const status=$('#previewStatus')
+        const audio=$('#voicePreview')
+        status.textContent='Preparing preview for '+name+'…'
+        audio.hidden=true
+        try {
+          await play('voices/preview',body,'',audio)
+          status.textContent=audio.paused?'Press Play to hear '+name+'.':'Preview · '+name
+        } catch (err) {
+          status.textContent='Preview failed. '+err.message
+        }
+      },btn)
       return
     }
     if (action==='delete' && !guest) {
@@ -983,13 +995,19 @@ function clearAudioCache() {
   audioCache.clear()
 }
 
-async function play(path,data,cacheSuffix='') {
+async function play(path,data,cacheSuffix='',controls=null) {
   silence()
   const key=JSON.stringify({path,data,cacheSuffix})
   if (!audioCache.has(key)) audioCache.set(key,URL.createObjectURL(await api(path,data,true)))
   if (recording) return
-  player=new Audio(audioCache.get(key))
-  try { await player.play() } catch { throw Error('Click playback to hear the clip.') }
+  player=controls || new Audio()
+  player.src=audioCache.get(key)
+  player.hidden=false
+  try { await player.play() } catch (error) {
+    if (controls && error.name==='NotAllowedError') return
+    if (controls) controls.hidden=true
+    throw Error('Could not play the audio clip.')
+  }
 }
 
 let interpreted=null

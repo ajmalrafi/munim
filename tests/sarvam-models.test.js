@@ -149,8 +149,13 @@ test('adviseQuotes calls Token Factory model on /v2/chat/completions and speak r
       return { body: { choices: [{ message: { content: JSON.stringify({ winner: 'Vendor B', verdict: 'Lowest verified total', risk_note: 'Check GST', next_move: 'Confirm Vendor B' }) } }] } }
     }
     if (url.endsWith('/voices/clone')) {
-      const p = JSON.parse(opts.body)
-      assert.equal(p.voice_id, 'svc-test-123')
+      assert.ok(opts.body instanceof FormData)
+      assert.equal(opts.headers['content-type'],undefined)
+      assert.equal(opts.body.get('voice_id'), 'svc-test-123')
+      assert.equal(opts.body.get('text'),'Hello')
+      assert.equal(opts.body.get('language_code'),'en-IN')
+      assert.equal(opts.body.get('output_audio_codec'),'wav')
+      assert.equal(opts.body.has('ref_audio'),false)
       return { body: { audio: Buffer.from('RIFFdemo').toString('base64') } }
     }
     throw new Error('Unexpected URL ' + url)

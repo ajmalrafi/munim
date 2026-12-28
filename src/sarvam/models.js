@@ -238,10 +238,14 @@ export async function deleteClonedVoice(voiceId, signal) {
 }
 
 export async function speakCloned(text, voiceId, language='hi-IN', signal) {
-  const body = { voice_id: voiceId, text }
-  if (bulbulLanguages.has(language)) body.language_code = language
+  // Saved voices use the same multipart endpoint as reference audio uploads.
+  const body = new FormData()
+  body.set('voice_id',voiceId)
+  body.set('text',text)
+  body.set('output_audio_codec','wav')
+  if (bulbulLanguages.has(language)) body.set('language_code',language)
   const result = await request('voices/clone', body, signal, 'POST', 45000)
-  const b64 = result.audio || result.audio_b64 || result.audios?.[0]
+  const b64 = result.audio_b64 || result.audio || result.audios?.[0]
   if (!b64) throw new Error('Cloned voice returned no audio.')
   return Buffer.from(b64, 'base64')
 }

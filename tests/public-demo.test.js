@@ -27,8 +27,10 @@ test('public Render demo processes documents and voices while deletion requires 
       case '/voices/create': return Response.json({status:'success',data:{voice_id:voice.id,status:'saved'}},{status:201})
       case '/voices': return Response.json({status:'success',data:{voices:[voice]}})
       case '/voices/clone':
-        assert.equal(JSON.parse(options.body).voice_id,voice.id)
-        return Response.json({audio:'UklGRg=='})
+        assert.ok(options.body instanceof FormData)
+        assert.equal(options.body.get('voice_id'),voice.id)
+        assert.equal(options.body.get('text'),'Sample')
+        return Response.json({audio_b64:'UklGRg=='})
       case '/text-to-speech': return Response.json({audios:['UklGRg==']})
       case '/voices/delete/provider-id':
         assert.equal(options.method,'DELETE')
