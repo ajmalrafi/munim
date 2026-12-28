@@ -447,12 +447,12 @@ async function setup(config) {
     if (billAnchor) resetBill()
   }
   const mode=$('#mode'), dial=$('#start'), agree=$('#consent')
-  // Move the same submit control so its review, consent and busy state survive resizing.
-  const mobileActions=dial.parentElement
+  // Keep consent and submission together across desktop and mobile.
+  const actions=dial.parentElement, mobileParent=actions.parentElement
   const desktop=window.matchMedia('(min-width: 761px)')
   function placeSubmit() {
-    if (desktop.matches) $('#brief .requestPanel').append(dial)
-    else mobileActions.append(dial)
+    const parent=desktop.matches ? $('#brief .requestPanel') : mobileParent
+    if (actions.parentElement!==parent) parent.append(actions)
   }
   desktop.addEventListener('change',placeSubmit)
   placeSubmit()
@@ -489,8 +489,7 @@ async function setup(config) {
   updateGoal()
   f.request.setAttribute('aria-required','true')
 
-  const {missing,contacts,single,dialingAllowed=true,historyReady=true}=config.phone
-  if (single) $('#checkCampaign').textContent='Check call setup'
+  const {missing=[],contacts,dialingAllowed=true,historyReady=true}=config.phone
   const numbers=$('#recipients')
   $('#savedNumbers').innerHTML=contacts.map((c,i)=>`<label class="contact">
     <input type="checkbox" id="tester${i}"><strong><bdi data-user-text>${escape(c.label)}</bdi></strong><small>Contact ${i+1}</small></label>`).join('')
@@ -553,7 +552,6 @@ async function setup(config) {
       return {selected,error:''}
     } catch(err) {return {selected:[],error:err.message}}
   }
-  let verified=false
   function updateDial() {
     const {selected,error}=recipients()
     const n=selected.length
@@ -573,28 +571,11 @@ async function setup(config) {
       dial.textContent=currentReview()?.fields.clarification?.trim()?'Clarify your request above':'Review with AI (uses credits)'
       return
     }
-    dial.disabled=!!error || !verified || !n || !agree.checked
+    dial.disabled=!!error || !!missing.length || !n || !agree.checked
     dial.textContent=
-      !n||error?'Enter a valid recipient':!verified?'Check setup above to continue':
+      missing.length?'Calling unavailable':!n||error?'Enter a valid recipient':
       !agree.checked?'Confirm permission above':n===1?'Place 1 call':'Place '+n+' calls'
   }
-  $('#checkCampaign').onclick=()=>task(async()=>{
-    verified=false
-    updateDial()
-    $('#phoneInfo').textContent=single?'Checking callbacks…':'Checking Sarvam campaign…'
-    try {
-      await api('phone/check')
-      if (!inPhoneMode()) return
-      verified=true
-      markSetupModel('voice-agents')
-      $('#phoneInfo').textContent=single
-        ? 'Both callback routes reached Munim. Verify the published agent’s tool URLs before dialing.'
-        : 'Active campaign · agent matched. Verify dial window and HTTPS tools in Sarvam.'
-      updateDial()
-    } catch(err) {
-      $('#phoneInfo').textContent=err.message
-    }
-  },$('#checkCampaign'))
   agree.onchange=updateDial
   $('#brief').oninput=e=>{
     if (inPhoneMode() && e.target!==agree) {
@@ -606,26 +587,20 @@ async function setup(config) {
     const phone=inPhoneMode()
     showRequest()
     numbers.hidden=numbers.disabled=!phone
-    verified=false
     agree.checked=false
-    $('#phoneSetup').hidden=!phone || readOnly
+    $('#callConsent').hidden=!phone || readOnly
     setStatus('')
     if (readOnly) {
       dial.disabled=true
       dial.textContent=phone?'Call vendors':'Create 3 vendor rooms →'
-      $('#hint').textContent='This demo is read-only. Open Campaigns to explore past negotiations, conversations and prices.'
       return
     }
     if (phone) {
-      $('#hint').textContent=guest?'AI review and calls use credits. Campaigns, prices and conversations are public. Phone numbers are masked in history.':historyReady?'AI review and calls use credits. Review the goal and vendor message before confirming. Campaign history saves numbers, outcomes and prices.':'Set SUPABASE_URL and SUPABASE_SECRET_KEY on the server to save campaign history.'
-      $('#phoneInfo').textContent=missing.length?'Set in .env and restart: '+missing.join(', '):single?'Ready for a callback check.':'Ready for a read-only campaign check.'
-      $('#checkCampaign').disabled=!!missing.length
       updateDial()
       return
     }
     dial.disabled=false
     dial.textContent='Create 3 vendor rooms →'
-    $('#hint').textContent='Practice with manual replies. No calls are placed.'
   }
   mode.onchange()
   $('#brief').onsubmit=async e=>{
@@ -658,13 +633,13 @@ async function setup(config) {
       if (error) throw Error(error)
       if (phone && !historyReady) throw Error('Set up campaign history before calling.')
       if (phone && !dialingAllowed) throw Error('Outbound calls are disabled on this server.')
-      if (phone && (!verified || !chosen.length || !agree.checked)) throw Error('Check phone setup, select a contact and confirm permission.')
+      if (phone && missing.length) throw Error('Calling unavailable')
+      if (phone && (!chosen.length || !agree.checked)) throw Error('Select a contact and confirm permission.')
       if (phone && !confirm(t('Place real calls to {0}?',chosen.map(c=>c.label).join(', '))+'\n'+
-          [goalName(),brief.request,brief.locality,brief.date,brief.start,brief.end,brief.target && t('Target {0}',price(brief.target)),brief.ceiling && t('Private limit {0}',price(brief.ceiling))].filter(Boolean).join(' · ')+' · '+t('This uses paid credits.'))) return
+          [goalName(),brief.request,brief.locality,brief.date,brief.start,brief.end,brief.target && t('Target {0}',price(brief.target)),brief.ceiling && t('Private limit {0}',price(brief.ceiling))].filter(Boolean).join(' · ')+' · '+t('This uses paid credits.')+'\nCampaigns, prices and conversations are public. Phone numbers are masked in history.')) return
       if (phone) {
-        verified=false
         agree.checked=false
-        $('#phoneInfo').textContent='Submitting once… If delivery is uncertain, check Sarvam call logs before retrying.'
+        dial.textContent='Checking and placing calls…'
       }
       const voice=voicePayload()
       const {owner}=await api('start',{

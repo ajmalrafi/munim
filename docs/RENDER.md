@@ -95,7 +95,7 @@ In Render → service → Environment, add the following only after committing. 
 
 Enter up to five Indian mobile numbers in **Call vendors** or select phone contacts on supported devices. With **VOICE_DIAL_MODE=single**, Munim submits one direct call per selected number and groups the results in one history report. Check every number before confirming. No recipient environment variable is required. Optionally set VOICE_TEST_NUMBERS to a comma-separated list of up to five Indian mobiles to show masked shortcuts. These shortcuts do not restrict which recipients the signed-in user can enter.
 
-Choose **Call vendors → Check call setup**. This tests both public paths against the running process without placing calls. It does not inspect the hosted agent's saved credentials. The dial button stays disabled. Only set **VOICE_ENABLE_CALLS=true** after setting up storage and separately authorizing real calls. Each call still needs a recipient and explicit approval.
+Run the Render check above to test both callback paths without placing calls. It does not inspect the hosted agent's saved credentials. Only set **VOICE_ENABLE_CALLS=true** after setting up storage and separately authorizing real calls. The server automatically checks the connection before dialing. Each submission still requires recipients, permission and final confirmation.
 
 ## 6. Connect campaign history before dialing
 

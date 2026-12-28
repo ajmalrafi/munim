@@ -212,10 +212,8 @@ summary{cursor:pointer;color:var(--green,#076752);margin-top:15px;font-size:14px
   .voiceWaves{gap:4px;height:74px}
   .voiceWaves i{width:5px}
 }
-#phoneSetup{margin-top:16px;padding:16px;border-radius:12px;background:var(--mint)}
-#phoneInfo{font-size:14px;overflow-wrap:anywhere;margin-bottom:10px}
-#phoneSetup small{margin-top:6px}
-#phoneSetup label{margin-bottom:0}
+#callConsent{display:flex;align-items:center;gap:9px;margin:0;line-height:1.4;cursor:pointer}
+#brief #consent{flex:none;width:19px;height:19px;margin:0}
 #recipients .contact{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line,#dde4df);padding:14px 0;margin:0;cursor:pointer}
 .contact input[type=checkbox]{width:18px;height:18px;margin:0}
 .contact small{margin-inline-start:auto}
@@ -830,12 +828,8 @@ header nav{min-height:70px}
   #brief .voicePref label{margin-bottom:10px}
   #brief #sarvamOpts{flex:none}
   #brief #sarvamOpts summary{min-height:44px}
-  #brief .board>.submitPanel{
-    flex:none;padding:10px 0 3px;border:0;border-top:1px solid var(--line);
-    border-radius:0;box-shadow:none;overflow-wrap:anywhere
-  }
-  #brief #phoneSetup{padding:12px;margin-top:12px}
-  #brief #checkCampaign{width:100%;white-space:normal}
+  #brief .submitPanel{padding:0;border:0;box-shadow:none;overflow-wrap:anywhere}
+  #brief #callConsent{margin-top:14px}
 }
 .requestHead label{font:inherit;letter-spacing:inherit;margin:0}
 #count{font-size:13px;font-variant-numeric:tabular-nums}
@@ -892,7 +886,6 @@ header nav{min-height:70px}
 .voiceRowActions button{padding:6px 11px;font-size:12.5px}
 .voiceRowActions .dangerBtn{color:#9e382d;border-color:#ebd0cb}
 #voicesListStatus{margin-top:8px;overflow-wrap:anywhere}
-#hint{margin:0;font-size:13px}
 #sarvamOpts{padding:0;margin:0;border-bottom:0}
 #sarvamOpts label{margin-top:0}
 #sarvamOpts[open]{padding-bottom:14px}

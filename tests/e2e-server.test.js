@@ -97,7 +97,7 @@ test('Workspace prioritises the request, keeps voice controls in the illustrated
     assert.doesNotMatch(html,/startAiTesting|testingBanner|AI testing|id="voiceLang"/)
     assert.doesNotMatch(workspace,/Vendor desk|Voice Agents setup/)
     assert.match(workspace,/id="status" role="status" hidden/)
-    const controls=['mode','dictate','request','recipientNumbers','voiceOutput','sarvamOpts','phoneSetup','start']
+    const controls=['mode','dictate','request','recipientNumbers','voiceOutput','sarvamOpts','consent','start']
     const positions=controls.map(id=>workspace.indexOf('id="'+id+'"'))
     assert.ok(positions.every((pos,i)=>pos>=0 && (!i || pos>positions[i-1])))
     const board=workspace.split('<section class="panel board">')[1].split('</section>')[0]
@@ -120,12 +120,16 @@ test('Workspace prioritises the request, keeps voice controls in the illustrated
     assert.match(desktop, /#brief #sarvamOpts\{flex:none\}/)
     assert.doesNotMatch(desktop, /#brief #sarvamOpts(?:\[open\])?\{[^}]*overflow-y:auto/)
     assert.match(desktop, /#brief #dictate\{min-height:60px;/)
-    assert.match(board, /id="sarvamOpts"[\s\S]*<\/details>\s*<\/div>\s*<div class="panel submitPanel">[\s\S]*id="phoneSetup"[\s\S]*id="start"/)
+    assert.match(board, /class="panel submitPanel">\s*<label id="callConsent" hidden><input id="consent" type="checkbox">[^<]+<\/label>\s*<button[^>]*id="start"/)
+    assert.doesNotMatch(board,/phoneSetup|phoneInfo|checkCampaign|id="hint"/)
     const app=await (await fetch(base+'/app.js')).text()
     assert.match(app,/row\.querySelector\('bdi'\)\.textContent=number/)
     assert.match(app,/remove\.onclick=\(\)=>\{[^}]*row\.remove\(\)[^}]*agree\.checked=false\s*updateDial\(\)/)
     assert.equal(workspace.match(/id="start"/g).length,1)
-    assert.match(app,/if \(desktop\.matches\) \$\('#brief \.requestPanel'\)\.append\(dial\)\s*else mobileActions\.append\(dial\)/)
+    assert.match(app,/desktop\.matches \? \$\('#brief \.requestPanel'\) : mobileParent/)
+    assert.match(app,/parent\.append\(actions\)/)
+    assert.doesNotMatch(app,/checkCampaign|phoneInfo|phoneSetup|!verified\b/)
+    assert.match(app,/if \(phone && \(!chosen\.length \|\| !agree\.checked\)\)/)
     assert.match(app,/desktop\.addEventListener\('change',placeSubmit\)/)
     assert.doesNotMatch(app,/dial\.hidden\s*=/)
     assert.match(app,/const readOnly=guest && !config\.publicCalls/)
