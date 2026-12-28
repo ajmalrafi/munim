@@ -204,7 +204,7 @@ async function loadSavedVoices({ silent = false } = {}) {
     renderSettingsVoices()
     if (statusEl) statusEl.textContent = savedVoices.length ? `Loaded ${savedVoices.length} Content Studio voice(s).` : ''
   } catch (err) {
-    if (statusEl && !silent) statusEl.textContent = err.message
+    if (statusEl) statusEl.textContent = 'Could not load saved voices. Use Refresh before creating another voice.'
     if (!silent) throw err
   }
 }
@@ -788,7 +788,7 @@ async function submitVoiceClone(btn) {
     setCloneStatus(`Voice "${entry.name}" cloned and selected!`)
     if ($('#cloneDoneBar')) $('#cloneDoneBar').hidden=false
   } catch (e) {
-    setCloneStatus(e.message,true)
+    setCloneStatus(e.message+' Refresh the saved voice list before trying again. The voice may already be saved.',true)
     throw e
   } finally {
     btn.textContent=origLabel

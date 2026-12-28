@@ -24,8 +24,8 @@ test('public Render demo processes documents and voices while deletion requires 
   t.mock.method(globalThis,'fetch',async(url,options)=>{
     const {pathname}=new URL(url)
     switch(pathname) {
-      case '/voices/create': return Response.json(voice)
-      case '/voices': return Response.json({voices:[voice]})
+      case '/voices/create': return Response.json({status:'success',data:{voice_id:voice.id,status:'saved'}},{status:201})
+      case '/voices': return Response.json({status:'success',data:{voices:[voice]}})
       case '/voices/clone':
         assert.equal(JSON.parse(options.body).voice_id,voice.id)
         return Response.json({audio:'UklGRg=='})
@@ -44,7 +44,7 @@ test('public Render demo processes documents and voices while deletion requires 
   const sample=Buffer.alloc(1200)
   sample.write('RIFF')
   assert.equal((await post('/voices/create',sample,'audio/wav')).status,400)
-  const created=await (await post('/voices/create?consent=true',sample,'audio/wav')).json()
+  const created=await (await post('/voices/create?consent=true&name=Demo%20voice&lang=en-IN',sample,'audio/wav')).json()
   assert.ok(created.id)
   assert.notEqual(created.id,voice.id)
   const list=await (await post('/voices/list',{})).json()

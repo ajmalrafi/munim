@@ -204,7 +204,9 @@ export async function speak(text, signal, options={}) {
 // 4. Content Studio — Instant Voice Cloning (POST /voices/create, GET /voices, POST /voices/clone, DELETE /voices/delete/:id)
 export async function listClonedVoices(signal) {
   const result = await request('voices', undefined, signal, 'GET')
-  const list = Array.isArray(result) ? result : (result.voices || result.items || result.data || [])
+  const data = result?.data ?? result
+  const list = Array.isArray(data) ? data : (data?.voices ?? data?.items)
+  if (!Array.isArray(list)) throw Error('Unable to read the saved voice list. Refresh Voices and try again.')
   return list.map(v => ({
     id: v.id || v.voice_id,
     name: v.name || 'Cloned voice',
@@ -221,8 +223,9 @@ export async function createClonedVoice(audio, name='Munim Buyer Voice', languag
   data.set('name', cleanName)
   data.set('language', bulbulLanguages.has(language) ? language : 'en-IN')
   data.set('remove_background_noise', 'true')
-  const result = await request('voices/create', data, signal, 'POST', 45000)
-  const id = result.voice_id || result.id
+  const response = await request('voices/create', data, signal, 'POST', 45000)
+  const result = response?.data ?? response
+  const id = result?.voice_id || result?.id
   if (!id) throw new Error('Voice cloning did not return a voice ID.')
   return { id, name: result.name || cleanName, language: result.language || (bulbulLanguages.has(language) ? language : 'en-IN'), referenceText: result.reference_text || '' }
 }
