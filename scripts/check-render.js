@@ -16,6 +16,7 @@ export async function checkRender(origin,secret) {
   assert.equal(health.status,200,'Render health check failed.')
   assert.deepEqual(await health.json(),{ok:true,service:'munim'})
   const assets=['/','/app.js','/style.css','/phone.js','/sw.js']
+  let access='Guests have read-only access.'
   for (const path of [...assets,'/config','/campaigns']) {
     const response=await get(path)
     assert.equal(response.status,200,'Expected public home asset at '+path)
@@ -31,7 +32,15 @@ export async function checkRender(origin,secret) {
       const guest=await response.json()
       assert.equal(guest.guest,true)
       assert.deepEqual(guest.phone.contacts,[])
-      assert.equal(guest.phone.dialingAllowed,false)
+      if (guest.publicCalls) {
+        assert.equal(guest.configured,true,'Public voice input requires SARVAM_API_KEY.')
+        assert.equal(typeof guest.phone.dialingAllowed,'boolean')
+        if (guest.phone.dialingAllowed) {
+          assert.equal(guest.phone.historyReady,true,'Configure campaign storage before public calls.')
+          assert.deepEqual(guest.phone.missing,[],'Public phone setup is incomplete.')
+          access='Public voice, AI review and paid calling are enabled.'
+        } else access='Public voice and AI review are enabled. Outbound calls are off.'
+      } else assert.equal(guest.phone.dialingAllowed,false)
     }
   }
   for (const path of ['/signin']) {
@@ -52,11 +61,12 @@ export async function checkRender(origin,secret) {
     assert.equal(response.status,200,'Check VOICE_TOOL_SECRET in Render and locally for '+path)
     assert.deepEqual(await response.json(),{action:'stop',revision:0,amount_inr:0})
   }
+  return access
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   try {
-    await checkRender(process.argv[2]||'',setting('VOICE_TOOL_SECRET'))
+    console.log(await checkRender(process.argv[2]||'',setting('VOICE_TOOL_SECRET')))
     console.log('Render health, dashboard access controls and both signed callbacks passed. Verify the stored Bearer credential separately in Sarvam.')
   } catch (error) {
     console.error(error.message)

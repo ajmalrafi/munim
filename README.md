@@ -98,6 +98,7 @@ Copy [`.env.example`](.env.example) to `.env` for local runs, or set values dire
 | `SUPABASE_SECRET_KEY` | History | Server-side Supabase secret key (`sb_secret_...`). Never expose to the browser. |
 | `MUNIM_HISTORY_DIR` | History | Optional override for local file-backed history (default: `.munim-history`). |
 | `VOICE_ENABLE_CALLS` | Safety | `true` enables outbound calling; defaults to `false` on Render and `true` locally unless set to `false`. |
+| `MUNIM_PUBLIC_CALLS` | Access | The Blueprint sets this to `true` for public voice input, AI review, practice, document processing, voice cloning and previews, translation and deal analysis. Anyone can place paid calls when `VOICE_ENABLE_CALLS=true` too. Set it to `false` for read-only guests on Render. Voice deletion requires owner access. |
 | `VOICE_DIAL_MODE` | Voice | `single` (direct outbound calls per recipient; Render default) or `campaign` (cohort streaming). |
 | `VOICE_KEY` | Voice | Optional Voice Agents API key override if different from `SARVAM_API_KEY`. |
 | `VOICE_ORG`, `VOICE_WORKSPACE` | Voice | Sarvam organization and workspace IDs. |

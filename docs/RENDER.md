@@ -4,6 +4,12 @@ Use one Docker web service for the website, Node backend and both Sarvam tools. 
 
 ## Updating the existing service
 
+The public demo uses **MUNIM_PUBLIC_CALLS=true** and **VOICE_ENABLE_CALLS=true**. Verify both in the service environment. With these settings anyone can use your AI credits and place real calls to numbers they enter. The form asks for permission and confirmation but does not verify number ownership. Campaign details and available conversations are public. Keep private information out of requests.
+
+Public visitors can process documents, create and preview voices, translate conversations and analyse deals. All saved voices are available to other visitors for speech generation. Confirm permission before sharing a voice. The hosted Sarvam agent controls the voice heard on real calls.
+
+Set **VOICE_ENABLE_CALLS=false** to stop calls while keeping other public AI features active. Set **MUNIM_PUBLIC_CALLS=false** to restore read-only guests. Keep the admin password for voice deletion and owner access.
+
 Push the reviewed commit to `render-ready`. In the existing **munim-sarvam** service, confirm the branch and choose **Manual Deploy → Deploy latest commit**. Keep the existing environment variables. The Blueprint leaves auto-deploy off.
 
 After Render reports the service is live, run this from the same checkout with the matching local `VOICE_TOOL_SECRET`.
@@ -19,9 +25,8 @@ The check compares the deployed home page, scripts, stylesheet and service worke
 From the project root in PowerShell, review the changes before committing. These commands include the existing app edits in the working tree and leave the main branch untouched.
 
 ~~~powershell
-git switch -c render-ready
-git add -u
-git add docs/RENDER.md docs/campaign-history.sql public/microphone.svg public/phone.js public/history.js src/history.js scripts/check-render.js scripts/connect-voice.ps1 tests/phone-flow.test.js tests/recipients.test.js tests/render.test.js tests/history.test.js tests/voice-webhook.test.js munim-voice-hooks
+git switch render-ready
+git add .env.example README.md docs/RENDER.md public/app.js render.yaml scripts/check-render.js src/server.js tests/e2e-server.test.js tests/phone-flow.test.js tests/render.test.js tests/public-demo.test.js
 git diff --cached --stat
 git diff --cached --check
 node scripts/check-secrets.js --staged
@@ -31,7 +36,7 @@ npm run test:ci
 Check that the staged list excludes `.env`, `.vercel`, logs and local test data. Stop if a check fails. The separate webhook folder is used by existing tests and is excluded from the Docker image.
 
 ~~~powershell
-git commit -m "Prepare Munim for private Render hosting and authenticated voice callbacks"
+git commit -m "Enable public Munim demo features and protect voice deletion"
 git push -u origin render-ready
 ~~~
 
@@ -40,7 +45,7 @@ git push -u origin render-ready
 1. In the [Render Dashboard](https://dashboard.render.com), select **New → Blueprint** and connect GitHub repository **ajmalrafi/munim**.
 2. Select branch **render-ready**, Blueprint path **render.yaml**, and name the Blueprint **Munim**. Review the preview for a single **Free** Docker web service in Singapore. No database, disk or worker is needed. If the service name is unavailable, change the name in the Blueprint and push the change before proceeding.
 3. Provide the three secret values below directly in Render and deploy the Blueprint. Do not upload your entire local environment file.
-4. Wait until the service is live. Copy the exact **onrender.com** address assigned by Render. The homepage, campaign reports, CSV exports, available conversations and voice names are public. Review the content before sharing. Open `/signin` directly with username **munim** and your dashboard password for dialing, paid features and voice management.
+4. Wait until the service is live. Copy the exact **onrender.com** address assigned by Render. The homepage, campaign reports, CSV exports, available conversations and voice names are public. Review the content before sharing. Open `/signin` directly with username **munim** and your dashboard password to delete saved voices.
 
 | Render variable | Value |
 | --- | --- |

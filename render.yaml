@@ -16,3 +16,5 @@ services:
         sync: false
       - key: VOICE_DIAL_MODE
         value: single
+      - key: MUNIM_PUBLIC_CALLS
+        value: 'true'

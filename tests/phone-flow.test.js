@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
 import {once} from 'node:events'
 import {mkdtemp,rm,writeFile,unlink} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
@@ -14,7 +15,7 @@ test('speech to registered single call, counter and ceiling with no live service
     MUNIM_HISTORY_DIR:join(dir,'history'),SUPABASE_URL:'',SUPABASE_SECRET_KEY:'',
     SARVAM_API_KEY:'mock',VOICE_KEY:'mock',VOICE_ORG:'org',VOICE_WORKSPACE:'ws',
     VOICE_AGENT:'Munim-AC-Te-test',VOICE_AGENT_VERSION:'2',VOICE_DIAL_MODE:'single',VOICE_ENABLE_CALLS:'true',
-    MUNIM_ADMIN_PASSWORD:'',
+    MUNIM_ADMIN_PASSWORD:randomUUID(),MUNIM_PUBLIC_CALLS:'true',
     VOICE_CALLBACK_PORT:'0',VOICE_CALLBACK_ORIGIN:'https://callback.invalid',
     VOICE_TOOL_SECRET:'x'.repeat(36),VOICE_CONNECTION_ID:'line',
     VOICE_CALLER_NUMBER:'+911111111111',VOICE_TEST_NUMBERS:''
@@ -27,8 +28,10 @@ test('speech to registered single call, counter and ceiling with no live service
   const localFetch=globalThis.fetch
   async function post(path,data,token='') {
     const audio=Buffer.isBuffer(data)
+    const authorization=path.startsWith('/voice/')?token:''
     const result=await localFetch(base+path,{method:'POST',
-      headers:{'Content-Type':audio?'audio/wav':'application/json','X-Munim':'browser',Authorization:token},
+      headers:{'Content-Type':audio?'audio/wav':'application/json','X-Munim':'browser',Authorization:authorization,
+        'X-Munim-Session':authorization?'':token},
       body:audio?data:JSON.stringify(data)})
     return result.json()
   }
@@ -76,6 +79,13 @@ test('speech to registered single call, counter and ceiling with no live service
     return Response.json({attempt_id:dials===2?'second-example':'example'})
   })
   let readHistory=false
+  const guest=await (await localFetch(base+'/config')).json()
+  assert.equal(guest.guest,true)
+  assert.equal(guest.publicCalls,true)
+  assert.equal(guest.configured,true)
+  assert.equal(guest.phone.dialingAllowed,true)
+  assert.deepEqual(guest.phone.contacts,[])
+  assert.equal((await localFetch(base+'/signin')).status,401)
   const wav=Buffer.alloc(1200)
   wav.write('RIFF')
   const {text}=await post('/transcribe?lang=unknown',wav)
@@ -115,6 +125,8 @@ test('speech to registered single call, counter and ceiling with no live service
   assert.deepEqual(contacts,[])
   assert.deepEqual(missing,[])
   const payload={phone:true,live:true,approved:true,reviewId,brief:fields,contacts:[{number:'90000 00000'}]}
+  assert.match((await post('/start',{...payload,contacts:['saved']})).error,/own recipient/)
+  assert.match((await post('/start',{...payload,phone:false})).error,/manual replies/)
   const unclear=await post('/brief',{text:'Which one?'})
   assert.equal(unclear.reviewId,null)
   assert.match(unclear.fields.clarification,/What should/)
@@ -213,7 +225,7 @@ test('speech to registered single call, counter and ceiling with no live service
   // Let the asynchronous history writer finish before removing its directory.
   let saved
   for (let i=0;i<50;i++) {
-    saved=(await post('/history',{})).items.find(item=>item.calls[0].attemptId==='second-example')
+    saved=(await post('/history',{})).items.find(item=>item.calls[0].number==='+91 XXXXXX0001')
     if (saved?.status==='Complete') break
     await new Promise(resolve=>setTimeout(resolve,10))
   }

@@ -70,7 +70,26 @@ const history=historyStore({render,url:sarvam.setting('SUPABASE_URL'),key:sarvam
 const prices=priceRecovery(history,id=>[...sessions.values()].some(({run})=>run.historyId===id && !run.historyComplete))
 const monitoring=run=>run.calls.some(c=>c.stage==='dialing'||c.priceRetries>0)
 const password = sarvam.setting('MUNIM_ADMIN_PASSWORD') || ''
-const privateDashboard = render || Boolean(password)
+const publicCalls = sarvam.setting('MUNIM_PUBLIC_CALLS')==='true'
+const privateDashboard = render || publicCalls || Boolean(password)
+const publicActions=new Set(['/transcribe','/brief','/phone/check','/start','/state','/delete',
+  '/document','/voices/create','/voices/preview','/history/translate','/history/advise',
+  '/translate','/advise','/stop','/book','/join','/leave','/share-price','/reply','/decision'])
+// Public selections use opaque references, separate from the provider IDs used for deletion.
+const voiceRefs=new Map()
+function voiceRef(id) {
+  if (!voiceRefs.has(id)) voiceRefs.set(id,randomUUID())
+  return voiceRefs.get(id)
+}
+function selectedVoiceId(value,guest) {
+  if (!value) return ''
+  if (guest) {
+    for (const [id,ref] of voiceRefs) if (ref===value) return id
+    throw Error('Refresh the voice list and select a voice again.')
+  }
+  if (typeof value!=='string' || !/^[A-Za-z0-9_-]{1,120}$/.test(value)) throw Error('Invalid voice ID.')
+  return value
+}
 const dialingAllowed = sarvam.setting('VOICE_ENABLE_CALLS')==='true' ||
   (!render && sarvam.setting('VOICE_ENABLE_CALLS')!=='false')
 const callbackPort = render ? 0 : Number(sarvam.setting('VOICE_CALLBACK_PORT') || 0)
@@ -150,7 +169,7 @@ async function start(brief,live,phone,approved,selection,extras={}) {
   if (Array.isArray(extras.usedModels)) for (const m of extras.usedModels) if (typeof m==='string') usedModels.add(m)
   if (phone) usedModels.add('voice-agents')
   const run = {
-    owner,calls,brief,live,phone,config,
+    owner,calls,brief,live,phone,config,publicRun:extras.publicRun===true,
     advisorModel:sarvam.safeAdvisorModel(extras.advisorModel||'gemma4'),
     voiceId:typeof extras.voiceId==='string'?extras.voiceId.trim().slice(0,120):'',
     voiceSpeaker:sarvam.safeSpeaker(extras.voiceSpeaker||'shubh'),
@@ -257,7 +276,7 @@ function view({run,call}) {
     booking:!call || booking?.id===call.id ? booking : undefined,
     historyId:run.phone && !call ? run.historyId : undefined,
     advisorModel:run.advisorModel,
-    voiceId:run.voiceId,
+    voiceId:run.publicRun && run.voiceId ? voiceRefs.get(run.voiceId) : run.voiceId,
     voiceSpeaker:run.voiceSpeaker||'shubh',
     subtitleLang:run.subtitleLang,
     anchor:call ? undefined : run.anchor,
@@ -427,7 +446,7 @@ async function route(req,res) {
   if (['GET','HEAD'].includes(req.method) && files.has(path))
     return send(files.get(path),staticMime(path),path==='/sw.js'?{'Cache-Control':'no-cache'}:{})
   const guest=!signedIn(req)
-  if (req.method==='GET' && path==='/config' && guest) {
+  if (req.method==='GET' && path==='/config' && guest && !publicCalls) {
     return send({guest:true,configured:false,today:todayIST(),voices:sarvam.BUILTIN_VOICES,
       phone:{missing:[],contacts:[],dialingAllowed:false}})
   }
@@ -439,17 +458,20 @@ async function route(req,res) {
   if (req.method==='GET' && /^\/campaigns(?:\/[a-f0-9-]{36})?\/?$/i.test(path))
     return send(files.get('/index.html'),staticMime('/index.html'))
   const demoRead=req.method==='POST' && ['/history','/history/detail','/history/conversation','/voices/list'].includes(path)
-  if (guest && !demoRead) return dashboardAccess(req,res)
+  const publicAction=publicCalls && (req.method==='GET' && path==='/config' ||
+    req.method==='POST' && publicActions.has(path))
+  if (guest && !demoRead && !publicAction) return dashboardAccess(req,res)
   if (path==='/config') {
     const {missing,config}=phoneSetup()
     return send({
+      guest,publicCalls,
       configured:sarvam.configured(),
       today:todayIST(),
       models:sarvam.TOKEN_FACTORY_MODELS,
       voices:sarvam.BUILTIN_VOICES,
       phone:{
         missing,single:sarvam.setting('VOICE_DIAL_MODE')==='single',dialingAllowed,historyReady:history.ready,
-        contacts:voice.contacts(config)
+        contacts:guest?[]:voice.contacts(config)
       }
     })
   }
@@ -482,7 +504,8 @@ async function route(req,res) {
       if (path==='/history/advise') {
         if (row.goal==='availability') throw Error('Select a campaign with prices.')
         const offers=await voice.historyOffers(row)
-        return send(await sarvam.adviseQuotes(row,offers,null,data.model,AbortSignal.timeout(45000)))
+        const advice=await sarvam.adviseQuotes(row,offers,null,data.model,AbortSignal.timeout(45000))
+        return send(maskedReport(advice))
       }
       if (!Number.isInteger(data.index) || !row.calls[data.index]) throw Error('Refresh campaign history and select a vendor.')
       const conversation=await voice.historyConversation(row,data.index)
@@ -527,24 +550,27 @@ async function route(req,res) {
   if (path==='/voices/list') {
     const voices=await sarvam.listClonedVoices()
     return send({voices:voices.map(({id,name,language},i)=>({
-      id:guest?'demo-'+i:id,name:maskMobiles(name),language:maskMobiles(language)
+      id:guest?(publicCalls?voiceRef(id):'demo-'+i):id,name:maskMobiles(name),language:maskMobiles(language)
     }))})
   }
   if (path==='/voices/create') {
+    if (guest && url.searchParams.get('consent')!=='true') throw Error('Confirm permission to share this voice.')
     if (!data.audio) throw Error('Record or upload a 10–15 second voice sample first.')
     const name=(url.searchParams.get('name')||'').trim()||'Munim Buyer Voice'
     const lang=url.searchParams.get('lang')||'en-IN'
-    return send(await sarvam.createClonedVoice(data.audio,name,lang,data.mimeType))
+    const created=await sarvam.createClonedVoice(data.audio,name,lang,data.mimeType)
+    return send(guest?{id:voiceRef(created.id),name:maskMobiles(created.name),language:created.language}:created)
   }
   if (path==='/voices/delete') {
-    return send(await sarvam.deleteClonedVoice(data.id))
+    const deleted=await sarvam.deleteClonedVoice(data.id)
+    voiceRefs.delete(deleted.id)
+    return send(deleted)
   }
   if (path==='/voices/preview') {
     const sample=typeof data.text==='string' && data.text.trim()
       ? data.text.trim().slice(0,300)
       : 'Namaste ji, main Munim bol raha hoon. Sab milakar best rate kya hoga?'
-    const voiceId=typeof data.voiceId==='string' ? data.voiceId.trim().slice(0,120) : ''
-    if (voiceId && !/^[A-Za-z0-9_-]{1,120}$/.test(voiceId)) throw Error('Invalid voice ID.')
+    const voiceId=selectedVoiceId(data.voiceId,guest)
     const speech=await sarvam.speak(sample, undefined, {
       voiceId,
       speaker:sarvam.safeSpeaker(data.speaker||'shubh'),
@@ -553,13 +579,19 @@ async function route(req,res) {
     return send(speech,'audio/wav')
   }
   if (path==='/start') {
+    if (guest) {
+      if (data.live===true && data.phone!==true) throw Error('Use manual replies for practice.')
+      if (data.phone===true && (!Array.isArray(data.contacts) || data.contacts.some(c=>typeof c==='string')))
+        throw Error('Enter your own recipient numbers.')
+    }
     return send(await start(data.brief,data.live===true,data.phone===true,data.approved===true,data.contacts,{
+      publicRun:guest,
       reviewId:data.reviewId,
-      advisorModel:data.advisorModel,voiceId:data.voiceId,voiceSpeaker:data.voiceSpeaker,anchor:data.anchor,usedModels:data.usedModels,subtitleLang:data.subtitleLang
+      advisorModel:data.advisorModel,voiceId:selectedVoiceId(data.voiceId,guest),voiceSpeaker:data.voiceSpeaker,anchor:data.anchor,usedModels:data.usedModels,subtitleLang:data.subtitleLang
     }))
   }
   const session=sessions.get(req.headers['x-munim-session'] || (!privateDashboard && req.headers.authorization))
-  if (!session || session.detached) throw Error('Session expired. Start a new request.')
+  if (!session || session.detached || (guest && !session.run.publicRun)) throw Error('Session expired. Start a new request.')
   const {run,call}=session
   expire(run)
   if (path==='/state') return send(view(session))
@@ -621,11 +653,33 @@ async function route(req,res) {
   send(view(session))
 }
 
+const publicFeedback=new Set([
+  'Confirm permission to share this voice', 'Refresh the voice list and select a voice again',
+  'Enter your own recipient numbers', 'Use manual replies for practice',
+  'Review the request with AI again before calling', 'The request changed after AI review',
+  'The vendor message may contain your private budget', 'Enter or select between one and five recipients',
+  'Enter a valid Indian mobile number', 'Confirm consent before placing real calls',
+  'Session expired', 'Refresh campaign history and select a campaign', 'Please speak a little longer',
+  'Outbound calls are disabled on this server', 'Each recipient can only be selected once',
+  'The recipient cannot be the outbound caller number', 'Clip too long'
+])
+function visitorError(error) {
+  // Only return fixed form feedback. Provider errors can contain private details.
+  const message=error.message || ''
+  if (publicCalls) {
+    const feedback=message.split('.')[0]
+    if (publicFeedback.has(feedback)) return feedback+'.'
+    if (message.includes('Callback check failed')) return 'Callback check failed. Ask the owner to check the connection.'
+    if (message.includes('Cannot save campaign history')) return 'Cannot save campaign history. No calls submitted.'
+  }
+  return 'This information is currently unavailable.'
+}
+
 export function createServer() {
   return http.createServer((req,res)=>route(req,res).catch(error=>{
     if (res.headersSent) return res.end()
     res.writeHead(400,{'content-type':'application/json; charset=utf-8'})
-    res.end(JSON.stringify({error:signedIn(req)?error.message:'This information is currently unavailable.'}))
+    res.end(JSON.stringify({error:signedIn(req)?error.message:visitorError(error)}))
   }))
 }
 

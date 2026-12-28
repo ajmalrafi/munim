@@ -16,7 +16,7 @@ test('one Render process protects the dashboard, handles tools and blocks outbou
     VOICE_AGENT:'fixture',VOICE_AGENT_VERSION:'4',VOICE_ORG:'org',VOICE_WORKSPACE:'ws',
     VOICE_CALLER_NUMBER:'',VOICE_CONNECTION_ID:'',VOICE_CONNECTION:'line',
     VOICE_CALLER_ID:'+911111111111',VOICE_KEY:'fixture',SARVAM_API_KEY:'fixture',
-    VOICE_ENABLE_CALLS:''
+    VOICE_ENABLE_CALLS:'',MUNIM_PUBLIC_CALLS:'false'
   })
   const {startServer}=await import('../src/server.js')
   const {main,servers}=startServer(0,'127.0.0.1')

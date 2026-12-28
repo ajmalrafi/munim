@@ -80,11 +80,11 @@ function renderVoiceDropdown() {
   if (!sel) return
   const opts = [
     ...builtinVoices.map(v => ({ value: 'builtin:' + v.id, label: v.label })),
-    ...savedVoices.map(v => ({ value: 'cloned:' + v.id, label: `Cloned · ${v.name}${v.language ? ' (' + v.language + ')' : ''}` })),
-    { value: CREATE_VOICE_VALUE, label: '+ Create a new Voice' }
+    ...savedVoices.map(v => ({ value: 'cloned:' + v.id, label: `Cloned · ${v.name}${v.language ? ' (' + v.language + ')' : ''}`,disabled:!appConfigured })),
+    ...(appConfigured ? [{ value: CREATE_VOICE_VALUE, label: '+ Create a new Voice' }] : [])
   ]
-  sel.innerHTML = opts.map(o => `<option value="${escape(o.value)}">${escape(o.label)}</option>`).join('')
-  if (!opts.some(o => o.value === selectedVoice && o.value !== CREATE_VOICE_VALUE)) {
+  sel.innerHTML = opts.map(o => `<option value="${escape(o.value)}"${o.disabled?' disabled':''}>${escape(o.label)}</option>`).join('')
+  if (!opts.some(o => !o.disabled && o.value === selectedVoice && o.value !== CREATE_VOICE_VALUE)) {
     selectedVoice = DEFAULT_VOICE
     try { if (!demo) localStorage.setItem(VOICE_PREF_KEY, selectedVoice) } catch {}
   }
@@ -117,8 +117,8 @@ function renderSettingsVoices() {
       <div class="voiceRowMeta"><strong><bdi data-user-text>${escape(v.name)}</bdi></strong><small>Content Studio${v.language ? ' · ' + escape(v.language) : ''}</small></div>
       <div class="voiceRowActions">
         <button type="button" data-voice-action="preview" data-voice-val="${escape(val)}" ${appConfigured ? '' : 'disabled'}>Preview</button>
-        <button type="button" class="${active ? 'primary' : ''}" data-voice-action="select" data-voice-val="${escape(val)}">${active ? 'Selected' : 'Select'}</button>
-        <button type="button" class="dangerBtn" data-voice-action="delete" data-voice-id="${escape(v.id)}" data-voice-name="${escape(v.name)}" ${appConfigured ? '' : 'disabled'}>Delete</button>
+        <button type="button" class="${active ? 'primary' : ''}" data-voice-action="select" data-voice-val="${escape(val)}" ${appConfigured ? '' : 'disabled'}>${active ? 'Selected' : 'Select'}</button>
+        ${!demo && appConfigured ? `<button type="button" class="dangerBtn" data-voice-action="delete" data-voice-id="${escape(v.id)}" data-voice-name="${escape(v.name)}">Delete</button>` : ''}
       </div>
     </div>`
   }).join('')
@@ -303,18 +303,22 @@ function goalName() {
 
 async function setup(config) {
   const guest=!!config.guest
+  const readOnly=guest && !config.publicCalls
   demo=guest
-  appConfigured = Boolean(config.configured)
+  appConfigured = !readOnly && Boolean(config.configured)
   builtinVoices = Array.isArray(config.voices) && config.voices.length ? config.voices : DEFAULT_BUILTIN_VOICES
   $('#setup').hidden=false
   $('.voiceStage').hidden=false
   $('#dictate').disabled=!config.configured
-  if (!config.configured) $('#voiceHint').textContent=guest?'Type a sample request below. Recording is off in this demo.':'Set SARVAM_API_KEY and restart to enable voice input. You can still type below.'
+  if (!config.configured) $('#voiceHint').textContent=readOnly?'Type a sample request below. Recording is off in this demo.':'Voice input is unavailable. The owner needs to configure SARVAM_API_KEY.'
   $('#sarvamOpts').hidden=!config.configured && !guest
   $('#settingsSetupHint').hidden=config.configured
   if (guest) {
-    $('#settingsSetupHint').textContent='Browse available voices. Voice previews and editing are off in this demo.'
-    loadSavedVoices({ silent: true })
+    $('#settingsSetupHint').hidden=false
+    $('#settingsSetupHint').textContent=appConfigured
+      ? 'Cloned voices are shared publicly. Other visitors can use them to generate speech. Only the owner can delete voices.'
+      : 'Browse available voices. Voice creation and previews are currently off.'
+    if (!appConfigured) loadSavedVoices({ silent: true })
   }
   renderVoiceDropdown()
   renderSettingsVoices()
@@ -328,7 +332,7 @@ async function setup(config) {
     saveSelectedVoice(sel.value)
   }
   const f=$('#brief').elements
-  if (!config.configured) {
+  if (!appConfigured) {
     $('#voiceSetupHint').hidden=guest
     $('#billFile').disabled=true
     $('#chooseBill').disabled=true
@@ -339,6 +343,7 @@ async function setup(config) {
     $('#refreshVoices').disabled=!guest
     if (guest) $('#refreshVoices').onclick=()=>task(()=>loadSavedVoices(),$('#refreshVoices'))
     $('#previewText').disabled=true
+    if (guest) $('#billStatus').textContent='Bill processing is currently off.'
   }
   if (config.configured) {
     $('#retryBrief').hidden=false
@@ -348,6 +353,8 @@ async function setup(config) {
       if (inPhoneMode()) updateDial()
     }
     $('#retryAudio').onclick=()=>task(()=>recognizeNote(),$('#retryAudio'))
+  }
+  if (appConfigured) {
     $('#chooseBill').onclick=()=>$('#billFile').click()
     $('#billFile').onchange=e=>{
       const file=e.target.files?.[0]
@@ -409,7 +416,7 @@ async function setup(config) {
       task(()=>play('voices/preview',body),btn)
       return
     }
-    if (action==='delete') {
+    if (action==='delete' && !guest) {
       const id=btn.dataset.voiceId
       const name=btn.dataset.voiceName||'this voice'
       if (!confirm(t('Delete cloned voice "{0}" from Sarvam Content Studio?',name))) return
@@ -555,7 +562,7 @@ async function setup(config) {
       $('#recipientError').textContent=error
       $('#recipientNumbers').setAttribute('aria-invalid',String(!!error))
     }
-    if (guest) return
+    if (readOnly) return
     if (!historyReady || !dialingAllowed) {
       dial.disabled=true
       dial.textContent=historyReady?'Outbound calls disabled':'Set up campaign storage first'
@@ -601,16 +608,16 @@ async function setup(config) {
     numbers.hidden=numbers.disabled=!phone
     verified=false
     agree.checked=false
-    $('#phoneSetup').hidden=!phone || guest
+    $('#phoneSetup').hidden=!phone || readOnly
     setStatus('')
-    if (guest) {
+    if (readOnly) {
       dial.disabled=true
       dial.textContent=phone?'Call vendors':'Create 3 vendor rooms →'
       $('#hint').textContent='This demo is read-only. Open Campaigns to explore past negotiations, conversations and prices.'
       return
     }
     if (phone) {
-      $('#hint').textContent=historyReady?'AI review and calls use credits. Review the goal and vendor message before confirming. Campaign history saves numbers, outcomes and prices.':'Set SUPABASE_URL and SUPABASE_SECRET_KEY on the server to save campaign history.'
+      $('#hint').textContent=guest?'AI review and calls use credits. Campaigns, prices and conversations are public. Phone numbers are masked in history.':historyReady?'AI review and calls use credits. Review the goal and vendor message before confirming. Campaign history saves numbers, outcomes and prices.':'Set SUPABASE_URL and SUPABASE_SECRET_KEY on the server to save campaign history.'
       $('#phoneInfo').textContent=missing.length?'Set in .env and restart: '+missing.join(', '):single?'Ready for a callback check.':'Ready for a read-only campaign check.'
       $('#checkCampaign').disabled=!!missing.length
       updateDial()
@@ -623,7 +630,7 @@ async function setup(config) {
   mode.onchange()
   $('#brief').onsubmit=async e=>{
     e.preventDefault()
-    if (guest || recording||working||micBusy) return
+    if (readOnly || recording||working||micBusy) return
     if (!f.request.value.trim()) {
       $('#requestError').hidden=false
       f.request.setAttribute('aria-invalid','true')
@@ -788,13 +795,14 @@ async function submitVoiceClone(btn) {
     throw Error('Enter a name for your voice.')
   }
   if (!cloneClip) throw Error('Record or upload a 10–15 second audio sample first.')
+  if (!confirm('I have permission to clone this voice and let other visitors generate speech with it. Continue?')) return
   const lang=$('#cloneLang')?.value || 'hi-IN'
   const origLabel=btn.textContent
   btn.disabled=true
   btn.textContent='Cloning…'
   setCloneStatus('Sending sample to Sarvam Content Studio…')
   try {
-    const created=await api('voices/create?name='+encodeURIComponent(name)+'&lang='+encodeURIComponent(lang), cloneClip)
+    const created=await api('voices/create?consent=true&name='+encodeURIComponent(name)+'&lang='+encodeURIComponent(lang), cloneClip)
     markSetupModel('content-studio')
     const entry={ id: created.id, name: created.name || name, language: created.language || lang }
     savedVoices=[entry, ...savedVoices.filter(v=>v.id!==entry.id)]
