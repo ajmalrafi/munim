@@ -1,7 +1,5 @@
 # Munim · Outbound Quote & Bargain Agent
 
-[First phone call checklist](FIRST-CALL.md)
-
 This is the authoring source for the Sarvam Voice Agents multi-state editor. Define the inputs, tools, and edges before saving a prompt, and bind double-braced tokens via the editor's `@` picker. The [OpenAPI contract](tools.openapi.json) describes Munim's two HTTPS endpoints.
 
 ## Phone and speech settings

@@ -1,7 +1,0 @@
-{
-  "regions": ["bom1"],
-  "rewrites": [
-    {"source": "/voice/record_quote", "destination": "/api/record_quote"},
-    {"source": "/voice/get_lowest_live_quote", "destination": "/api/get_lowest_live_quote"}
-  ]
-}

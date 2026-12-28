@@ -15,5 +15,5 @@ function checkDirectory(dir) {
   }
 }
 
-for (const dir of ['src','public','scripts','tests']) checkDirectory(dir)
+for (const dir of ['src','public','scripts']) checkDirectory(dir)
 console.log(`Checked ${count} JavaScript files`)

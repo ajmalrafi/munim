@@ -38,6 +38,7 @@ puppeteer_dev_chrome_profile*/
 .munim-history/
 .vercel/
 demo/
+/video/
 *.tmp
 *.zip
 *.tar.gz
